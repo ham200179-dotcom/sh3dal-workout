@@ -42,17 +42,22 @@ async function syncProfile(){ if(!db||!activeProfile)return; try{const snapshot=
 async function refreshProfiles(){ if(!db){profiles=[];return;} const {data,error}=await db.from("profiles").select("id,name,created_at").order("created_at"); if(error)throw error; profiles=data||[]; }
 async function chooseProfile(profile){
   activeProfile=profile; localStorage.setItem("ruby:activeProfile",profile.id);
-  // Pull shared state before rendering. Preserve any existing local snapshot if cloud row is empty.
-  if(db){const {data,error}=await db.from("profile_state").select("data").eq("profile_id",profile.id).maybeSingle(); if(error)throw error;
-    if(data?.data){for(const [k,v] of Object.entries(data.data))rawSet.call(localStorage,`profile:${profile.id}:${k}`,v);}
-    else {
-      // One-time safe copy of pre-profile local data into the first selected profile.
-      const legacy=["legday:trial","ruby:custom","ruby:activeCustomSession","ruby:customHistory","legday:rest"];
-      for(const k of legacy){const v=rawGet.call(localStorage,k);if(v!==null)rawSet.call(localStorage,`profile:${profile.id}:${k.startsWith("legday:trial")?`legday:${profile.id}`:k}`,v);}
-      await syncProfile();
-    }
+  // Enter the profile even if its shared-state table is not ready; never trap the user on this screen.
+  let cloudLoadError = null;
+  if(db){
+    try {
+      const {data,error}=await db.from("profile_state").select("data").eq("profile_id",profile.id).maybeSingle();
+      if(error) throw error;
+      if(data?.data){for(const [k,v] of Object.entries(data.data))rawSet.call(localStorage,`profile:${profile.id}:${k}`,v);}
+      else {
+        const legacy=["legday:trial","ruby:custom","ruby:activeCustomSession","ruby:customHistory","legday:rest"];
+        for(const k of legacy){const v=rawGet.call(localStorage,k);if(v!==null)rawSet.call(localStorage,`profile:${profile.id}:${k.startsWith("legday:trial")?`legday:${profile.id}`:k}`,v);}
+        await syncProfile();
+      }
+    } catch(e) { cloudLoadError=e; }
   }
   sessions=readLocal(); await load(); go("home");
+  if(cloudLoadError) { notice="دخلنا الملف، لكن تعذرت قراءة بياناته المشتركة: "+cloudLoadError.message+". تأكد من تشغيل ملف supabase-public-profiles.sql في Supabase."; alert(notice); }
 }
 async function createProfile(name){ name=name.trim(); if(!name)return; if(!db){alert("فعّلي إعدادات Supabase أولاً حتى تظهر الملفات على كل الأجهزة.");return;}
   const {data,error}=await db.from("profiles").insert({name}).select("id,name,created_at").single(); if(error){alert("تعذر إنشاء الملف: "+error.message);return;} profiles.push(data); await chooseProfile(data);
@@ -184,7 +189,7 @@ const pages = {
     const name=h("input",{id:"newProfileName",placeholder:"اسم الملف الشخصي",maxlength:40});
     return [h("h1",{textContent:"اختاري ملفك الشخصي 🌸"}),p("كل ملف له تمارينه وسجله وصوره بشكل مستقل."),
       card(h("h3",{textContent:"إنشاء ملف جديد"}),name,btn("إنشاء الملف",()=>createProfile(name.value),"main")),
-      profiles.length ? h("div",{},h("h3",{textContent:"الملفات الموجودة"}),...profiles.map(pr=>card(h("h3",{textContent:pr.name}),btn("دخول",()=>chooseProfile(pr),"main"),btn("حذف الملف",()=>removeProfile(pr),"danger")))) : p("ما فيه ملفات شخصية حتى الآن."),
+      profiles.length ? h("div",{},h("h3",{textContent:"الملفات الموجودة"}),...profiles.map(pr=>card(h("h3",{textContent:pr.name}),btn("دخول",()=>chooseProfile(pr).catch(e=>alert("تعذر فتح الملف: "+e.message)),"main"),btn("حذف الملف",()=>removeProfile(pr),"danger")))) : p("ما فيه ملفات شخصية حتى الآن."),
       p("أي شخص يفتح الموقع يستطيع إنشاء الملفات وتعديلها وحذفها.","mute")];
   },
   home: () => [
