@@ -16,7 +16,7 @@ const url = s => "https://kardiodigital.com/en/exercises/" + s + "/";
 const cloud = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
 const db = cloud && window.supabase ? window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY) : null;
 
-let user = null, sessions = [], customActive = null, customRunId = null, page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
+let user = null, sessions = [], customActive = null, customRunId = null, editingRunId = null, page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
 const CUSTOM_SESSION_KEY = "ruby:activeCustomSession";
 const CUSTOM_HISTORY_KEY = "ruby:customHistory";
 function getCustomSession(){ try{return JSON.parse(localStorage.getItem(CUSTOM_SESSION_KEY)||"null");}catch{return null;} }
@@ -24,6 +24,20 @@ function putCustomSession(v){ localStorage.setItem(CUSTOM_SESSION_KEY, JSON.stri
 function ensureCustomSession(){ let s=getCustomSession(); if(!s || s.ended){ s={id:"cs-"+Date.now(),started:Date.now(),ended:null,exercises:[]}; putCustomSession(s); } return s; }
 function saveCustomHistory(){ const s=getCustomSession(); if(!s)return false; if(!s.exercises.length){ alert("أضيفي تمرينًا واحدًا على الأقل قبل إنهاء الجلسة."); return false; }
   s.ended=Date.now(); const hist=JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]"); hist.push(s); localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(hist)); localStorage.removeItem(CUSTOM_SESSION_KEY); notice="تم إنهاء جلسة Custom وحفظها في السجل ✓"; go("history"); return true; }
+function deleteLegSession(id){
+  const target=sessions.find(x=>x.id===id); if(!target)return;
+  if(!confirm("هل أنتِ متأكدة من حذف هذه الجلسة نهائيًا؟"))return;
+  sessions=sessions.filter(x=>x.id!==id); writeLocal();
+  if(db&&user){ db.from("sessions").delete().eq("id",id).eq("user_id",user.id).then(({error})=>{if(error){notice="حُذفت من هذا الجهاز، لكن تعذر حذفها من السحابة.";render();}}); }
+  notice="تم حذف الجلسة من السجل ✓"; if(view===id)view=null; render();
+}
+function deleteCustomSession(id){
+  if(!confirm("هل أنتِ متأكدة من حذف جلسة Custom هذه نهائيًا؟"))return;
+  const hist=(()=>{try{return JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]");}catch{return [];}})();
+  localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(hist.filter(x=>x.id!==id)));
+  notice="تم حذف جلسة Custom من السجل ✓"; render();
+}
+
 
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
@@ -122,12 +136,12 @@ setInterval(() => {
   if (rest?.end) {
     rest.left = secsTo(rest.end);
     if ($("rest")) $("rest").textContent = mmss(rest.left);
-    if (!rest.left) { rest.end = null; rest.over = true; beep(); render(); }
+    if (!rest.left) { rest.end = null; rest.over = true; if(rest.log){rest.log.restSeconds=Math.round((rest.elapsedBefore+(Date.now()-rest.startedAt)/1000));const cs=getCustomSession();if(cs)putCustomSession(cs);} beep(); render(); }
   }
 }, 250);
 addEventListener("pagehide", stopWarm);
 const restSecs = () => { try { return +localStorage.getItem("legday:rest") || 90; } catch { return 90; } };
-function startRest() { const n = restSecs(); rest = {left:n, end:Date.now() + n * 1000, over:false}; }
+function startRest(log=null) { const n = restSecs(); rest = {left:n, end:Date.now() + n * 1000, over:false, startedAt:Date.now(), elapsedBefore:0, log}; }
 function restBox() {
   const input = h("input", {id:"restlen", type:"number", min:10, max:600, value:restSecs(), inputMode:"numeric",
     onchange:e => { const n = Math.min(600, Math.max(10, +e.target.value || 90)); try { localStorage.setItem("legday:rest", n); } catch {} startRest(); render(); }});
@@ -136,9 +150,9 @@ function restBox() {
     h("div", {id:"rest", className:"clock", textContent:mmss(rest.left)}),
     h("label", {}, "مدة الراحة بالثواني", input),
     h("div", {className:"row"},
-      rest.end ? btn("إيقاف مؤقت", () => { rest.left = secsTo(rest.end); rest.end = null; render(); })
-               : btn("بدء", () => { unlockSound(); if (!rest.left) return startRest(), render(); rest.end = Date.now() + rest.left * 1000; render(); }, "main"),
-      btn("تخطي الراحة", () => { rest = null; render(); })));
+      rest.end ? btn("إيقاف مؤقت", () => { rest.left = secsTo(rest.end); rest.elapsedBefore += Math.max(0,(Date.now()-rest.startedAt)/1000); rest.startedAt=null; rest.end = null; if(rest.log){rest.log.restSeconds=Math.round(rest.elapsedBefore);const cs=getCustomSession();if(cs)putCustomSession(cs);} render(); })
+               : btn("بدء", () => { unlockSound(); if (!rest.left) return startRest(), render(); rest.startedAt=Date.now(); rest.end = Date.now() + rest.left * 1000; render(); }, "main"),
+      btn("تخطي الراحة", () => { if(rest.log){const elapsed=rest.elapsedBefore+(rest.end&&rest.startedAt?Math.max(0,(Date.now()-rest.startedAt)/1000):0);rest.log.restSeconds=Math.round(elapsed);const ss=getCustomSession();if(ss)putCustomSession(ss);} rest = null; render(); })));
 }
 
 /* ---------- الصفحات ---------- */
@@ -171,13 +185,15 @@ const pages = {
   },
   "custom-new": () => {
     const session=ensureCustomSession();
-    const name=h("input",{id:"cname",placeholder:"مثلاً: Hip Thrust",required:true,autocomplete:"off"});
-    const sets=h("input",{id:"csets",type:"number",min:1,max:30,value:3,inputMode:"numeric"});
-    const reps=h("input",{id:"creps",type:"number",min:0,value:10,inputMode:"numeric"});
-    const weight=h("input",{id:"cweight",type:"number",min:0,step:"any",value:20,inputMode:"decimal"});
+    const editing = editingRunId ? session.exercises.find(x => x.runId === editingRunId) : null;
+    const name=h("input",{id:"cname",placeholder:"مثلاً: Hip Thrust",required:true,autocomplete:"off",value:editing?.name||""});
+    const sets=h("input",{id:"csets",type:"number",min:1,max:30,value:editing?.sets||3,inputMode:"numeric"});
+    const reps=h("input",{id:"creps",type:"number",min:0,value:editing?.reps??10,inputMode:"numeric"});
+    const weight=h("input",{id:"cweight",type:"number",min:0,step:"any",value:editing?.weight??20,inputMode:"decimal"});
     const photo=h("input",{id:"cphoto",type:"file",accept:"image/*",capture:"environment",hidden:true});
     const preview=h("img",{id:"cpreview",className:"custom-photo",hidden:true,alt:"صورة التمرين"});
-    let image="";
+    let image=editing?.image||"";
+    if(image){preview.src=image;preview.hidden=false;}
     const photoPanel=card(h("div",{className:"photo-placeholder"},h("span",{className:"photo-icon",textContent:"◎"}),h("strong",{textContent:"صورة جهاز التمرين"}),p("صوّري الجهاز أو اختاري صورة من المعرض","mute"),h("div",{className:"row"},btn("تصوير الجهاز",()=>{photo.setAttribute("capture","environment");photo.click();},"main"),btn("اختيار صورة",()=>{photo.removeAttribute("capture");photo.click();}))),preview);
     photo.onchange=()=>{const f=photo.files&&photo.files[0];if(!f)return; if(!f.type.startsWith("image/")){alert("اختاري ملف صورة صالحًا.");return;} const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),scale=Math.min(1,1000/Math.max(im.width,im.height));c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);c.getContext("2d").drawImage(im,0,0,c.width,c.height);image=c.toDataURL("image/jpeg",.78);preview.src=image;preview.hidden=false;};im.src=r.result;};r.readAsDataURL(f);};
     const stepper=(label,input,step,min)=>card(h("label",{},label,input),h("div",{className:"row"},btn("−",()=>{input.value=Math.max(min,(+input.value||0)-step);}),btn("+",()=>{input.value=(+input.value||0)+step;})));
@@ -185,19 +201,30 @@ const pages = {
       const exerciseName=name.value.trim(); if(!exerciseName){name.setCustomValidity("اكتبي اسم التمرين أولاً");name.reportValidity();name.focus();return;}
       name.setCustomValidity("");
       try{
-        const ex={id:(crypto.randomUUID?crypto.randomUUID():"custom-"+Date.now()),name:exerciseName,sets:Math.max(1,Math.min(30,+sets.value||1)),reps:Math.max(0,+reps.value||0),weight:Math.max(0,+weight.value||0),image};
-        const templates=JSON.parse(localStorage.getItem("ruby:custom")||"[]");templates.push(ex);localStorage.setItem("ruby:custom",JSON.stringify(templates));
-        const ss=ensureCustomSession();const instance={...ex,runId:"run-"+Date.now()+"-"+Math.random().toString(16).slice(2),logs:[],status:"saved",addedAt:Date.now()};ss.exercises.push(instance);putCustomSession(ss);
-        notice="تم حفظ التمرين في الجلسة ✓";
+        const ex={id:editing?.id||(crypto.randomUUID?crypto.randomUUID():"custom-"+Date.now()),name:exerciseName,sets:Math.max(1,Math.min(30,+sets.value||1)),reps:Math.max(0,+reps.value||0),weight:Math.max(0,+weight.value||0),image};
+        const templates=JSON.parse(localStorage.getItem("ruby:custom")||"[]");
+        const templateIndex=templates.findIndex(t=>t.id===ex.id);
+        if(templateIndex>=0) templates[templateIndex]={...templates[templateIndex],...ex}; else templates.push(ex);
+        localStorage.setItem("ruby:custom",JSON.stringify(templates));
+        const ss=ensureCustomSession(); let instance;
+        if(editing){
+          instance={...editing,...ex,runId:editing.runId,logs:(editing.logs||[]).slice(0,ex.sets),status:editing.status,addedAt:editing.addedAt||Date.now(),updatedAt:Date.now()};
+          while(instance.logs.length<ex.sets) instance.logs.push({reps:ex.reps,weight:ex.weight,restSeconds:0});
+          const idx=ss.exercises.findIndex(x=>x.runId===editing.runId); if(idx>=0) ss.exercises[idx]=instance;
+        } else {
+          instance={...ex,runId:"run-"+Date.now()+"-"+Math.random().toString(16).slice(2),logs:[],status:"saved",addedAt:Date.now()};ss.exercises.push(instance);
+        }
+        putCustomSession(ss); editingRunId=null;
+        notice=editing?"تم تحديث التمرين ✓":"تم حفظ التمرين في الجلسة ✓";
         if(mode==="play"){customRunId=instance.runId;go("custom-run");}
         else {go("custom-new");}
       }catch(err){console.error(err);alert(err.name==="QuotaExceededError"?"مساحة الصور ممتلئة. اختاري صورة أصغر.":"تعذر حفظ التمرين. حاولي مرة أخرى.");}
     }
-    const actionRow=h("div",{className:"action-stack"},btn("حفظ التمرين",()=>createExercise("save"),"main"),btn("العب التمرين",()=>createExercise("play"),"play-action"),btn("إنهاء الجلسة بالكامل",saveCustomHistory,"end-action"));
-    return [h("div",{className:"custom-header"},h("h1",{textContent:"تمرين جديد"}),p("جلسة Custom · أضيفي التمارين بالترتيب")),photoPanel,
+    const actionRow=h("div",{className:"action-stack"},btn("حفظ التمرين",()=>createExercise("save"),"main"),btn("العب التمرين",()=>createExercise("play"),"play-action"),btn("إنهاء الجلسة بالكامل",saveCustomHistory,"end-action"),btn("تعديل تمرين محفوظ",()=>{const list=document.getElementById("custom-existing-list");if(list)list.scrollIntoView({behavior:"smooth",block:"center"});else alert("لا توجد تمارين محفوظة للتعديل بعد.");},"edit-action"));
+    return [h("div",{className:"custom-header"},h("h1",{textContent:editing?"تعديل التمرين":"تمرين جديد"}),p("جلسة Custom · أضيفي التمارين بالترتيب")),photoPanel,
       card(h("label",{},"اسم التمرين",name),stepper("عدد المجموعات",sets,1,1),stepper("التكرارات المستهدفة",reps,1,0),
         h("label",{},"الوزن الافتراضي لكل مجموعة (kg)",weight),h("div",{className:"weight-quick"},...[10,15,20,25,30,35,40].map(n=>btn(n+" kg",()=>{weight.value=n;},+weight.value===n?"selected":""))),p("كل ضغطة على + أو − تغيّر القيمة، ويمكن تعديل الرقم يدويًا.","mute")),
-      session.exercises.length?card(h("h3",{textContent:"تمارين الجلسة حتى الآن"}),...session.exercises.map((e,i)=>p((i+1)+". "+e.name+" · "+e.sets+" جولات · "+e.status))):null,
+      session.exercises.length?card(h("div",{id:"custom-existing-list"},h("h3",{textContent:"تمارين الجلسة حتى الآن"}),...session.exercises.map((e,i)=>card(h("div",{className:"row between"},h("strong",{textContent:(i+1)+". "+e.name}),p(e.sets+" جولات · "+e.status)),btn("تعديل التمرين",()=>{editingRunId=e.runId;go("custom-new");},"play-action"))))):null,
       actionRow,btn("رجوع إلى Custom",()=>go("custom"))];
   },
   "custom-run": () => {
@@ -205,7 +232,7 @@ const pages = {
     if(!e){return [h("h1",{textContent:"لم يتم العثور على التمرين"}),btn("العودة",()=>go("custom-new"),"main")];}
     const vals=e.logs;while(vals.length<e.sets)vals.push({reps:e.reps,weight:e.weight||0,restSeconds:0});
     const saveRun=()=>{e.logs=vals;e.status=vals.every(Boolean)?"done":"in-progress";putCustomSession(ss);};
-    const setCards=vals.map((v,i)=>card(h("h3",{textContent:"الجولة "+(i+1)+" · الهدف "+e.reps+" عدات"}),p("التكرارات"),h("div",{className:"counter"},btn("−",()=>{v.reps=Math.max(0,v.reps-1);saveRun();render();}),h("strong",{textContent:v.reps}),btn("+",()=>{v.reps++;saveRun();render();})),p("الوزن (kg)"),h("div",{className:"counter"},btn("−",()=>{v.weight=Math.max(0,v.weight-5);saveRun();render();}),h("input",{type:"number",step:"any",value:v.weight,onchange:ev=>{v.weight=Math.max(0,+ev.target.value||0);saveRun();}}),btn("+",()=>{v.weight+=5;saveRun();render();})),btn("حفظ الجولة",()=>{v.completedAt=Date.now();v.completed=true;saveRun();if(i<vals.length-1){v.restSeconds=restSecs();startRest();render();}else{render();}},"main",!!v.completed),v.completed?p("تم تسجيل الجولة ✓","alert"):null));
+    const setCards=vals.map((v,i)=>card(h("h3",{textContent:"الجولة "+(i+1)+" · الهدف "+e.reps+" عدات"}),p("التكرارات"),h("div",{className:"counter"},btn("−",()=>{v.reps=Math.max(0,v.reps-1);saveRun();render();}),h("strong",{textContent:v.reps}),btn("+",()=>{v.reps++;saveRun();render();})),p("الوزن (kg)"),h("div",{className:"counter"},btn("−",()=>{v.weight=Math.max(0,v.weight-5);saveRun();render();}),h("input",{type:"number",step:"any",value:v.weight,onchange:ev=>{v.weight=Math.max(0,+ev.target.value||0);saveRun();}}),btn("+",()=>{v.weight+=5;saveRun();render();})),btn("حفظ الجولة",()=>{v.completedAt=Date.now();v.completed=true;saveRun();if(i<vals.length-1){v.restSeconds=0;startRest(v);render();}else{render();}},"main",!!v.completed),v.completed?p("تم تسجيل الجولة ✓","alert"):null));
     return [h("h1",{textContent:e.name}),e.image?h("img",{src:e.image,className:"custom-photo",alt:e.name}):p("لا توجد صورة لهذا التمرين"),...setCards,rest?restBox():null,
       btn("إكمال التمرين والعودة لإضافة تمرين",()=>{e.status="done";e.completedAt=Date.now();putCustomSession(ss);rest=null;customRunId=null;notice="اكتمل التمرين ✓ أضيفي التمرين التالي";go("custom-new");},"main"),btn("العودة لإضافة تمرين لاحقًا",()=>{putCustomSession(ss);rest=null;customRunId=null;go("custom-new");})];
   },
@@ -315,8 +342,8 @@ const pages = {
     p("الجاكوزي البارد مو شرط للاستشفاء.", "mute"),
     btn("سجل التمارين", () => go("history")), btn("Leg Day", () => go("day"))],
   history: () => { const ch=(()=>{try{return JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]");}catch{return [];}})(); return [h("h1", {textContent:"Workout History – سجل التمارين"}),
-    sessions.length ? [...sessions].reverse().map(s => card(h("h3", {textContent:date(s.started)}),p("Leg Day · "+state(s)+" · "+new Date(s.started).toLocaleTimeString("ar-SA", {hour:"numeric", minute:"2-digit"})),btn("فتح التفاصيل", () => { view = s.id; go("detail"); }))) : null,
-    ch.length ? [...ch].reverse().map(s=>card(h("h3",{textContent:new Date(s.started).toLocaleDateString("ar-SA")}),p("Custom · "+s.exercises.length+" تمرين · "+(s.ended?"مكتملة":"غير مكتملة")),...s.exercises.map(e=>p(e.name+" · "+(e.logs||[]).filter(x=>x.completed).length+" جولات مسجلة")))) : null,
+    sessions.length ? [...sessions].reverse().map(s => card(h("h3", {textContent:date(s.started)}),p("Leg Day · "+state(s)+" · "+new Date(s.started).toLocaleTimeString("ar-SA", {hour:"numeric", minute:"2-digit"})),btn("فتح التفاصيل", () => { view = s.id; go("detail"); }),btn("حذف السجل",()=>deleteLegSession(s.id),"danger"))) : null,
+    ch.length ? [...ch].reverse().map(s=>{const all=(s.exercises||[]).flatMap(e=>e.logs||[]);const restTotal=all.reduce((n,x)=>n+(+x.restSeconds||0),0);const duration=s.ended?Math.max(0,Math.round((s.ended-s.started)/60000)):0;return card(h("h3",{textContent:new Date(s.started).toLocaleDateString("ar-SA")}),p("Custom · "+s.exercises.length+" تمرين · "+(s.ended?"مكتملة":"غير مكتملة")),p("مدة الجلسة: "+(s.ended?duration+" دقيقة":"قيد التنفيذ")+" · إجمالي الراحة: "+Math.floor(restTotal/60)+":"+String(restTotal%60).padStart(2,"0")),...s.exercises.map(e=>p(e.name+" · "+(e.logs||[]).filter(x=>x.completed).length+" جولات مسجلة")),btn("حذف السجل",()=>deleteCustomSession(s.id),"danger"));}) : null,
     (!sessions.length&&!ch.length)?p("ما فيه جلسات للحين."):null,btn("صفحة اليوم", () => go("day"), "main"),btn("Custom",()=>go("custom"))]; },
   detail: () => {
     const s = sessions.find(x => x.id === view); if (!s) return pages.history();
