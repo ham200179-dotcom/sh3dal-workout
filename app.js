@@ -15,86 +15,56 @@ const WARM = "احماء للعضلات العبي لين تحسي بحراره 
 const url = s => "https://kardiodigital.com/en/exercises/" + s + "/";
 const cloud = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
 const db = cloud && window.supabase ? window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY) : null;
+// Public profile mode: browser storage is isolated per selected profile; Supabase stores a shared snapshot.
+const rawGet = Storage.prototype.getItem, rawSet = Storage.prototype.setItem, rawRemove = Storage.prototype.removeItem;
+const PROFILE_KEYS = ["ruby:custom", "ruby:activeCustomSession", "ruby:customHistory", "legday:"];
+const scopedKey = k => activeProfile && PROFILE_KEYS.some(x => k.startsWith(x)) ? `profile:${activeProfile.id}:${k}` : k;
+Storage.prototype.getItem = function(k){ return rawGet.call(this, scopedKey(String(k))); };
+Storage.prototype.setItem = function(k,v){ rawSet.call(this, scopedKey(String(k)), String(v)); if(activeProfile && PROFILE_KEYS.some(x=>String(k).startsWith(x))) queueProfileSync(); };
+Storage.prototype.removeItem = function(k){ rawRemove.call(this, scopedKey(String(k))); if(activeProfile && PROFILE_KEYS.some(x=>String(k).startsWith(x))) queueProfileSync(); };
+function profileSnapshot(){ const out={}; for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(`profile:${activeProfile.id}:`))out[k.slice((`profile:${activeProfile.id}:`).length)]=rawGet.call(localStorage,k);} return out; }
+const imageUrlCache = new Map();
+async function cloudifyImages(value){
+  if(typeof value === "string" && value.startsWith("data:image/")){
+    if(imageUrlCache.has(value))return imageUrlCache.get(value);
+    const match=value.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/); if(!match)return value;
+    const mime=match[1], bytes=Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0));
+    const ext=mime.split("/")[1].replace("jpeg","jpg"); const path=`${activeProfile.id}/${crypto.randomUUID()}.${ext}`;
+    const {error}=await db.storage.from("exercise-images").upload(path,bytes,{contentType:mime,upsert:false}); if(error)throw error;
+    const {data}=db.storage.from("exercise-images").getPublicUrl(path); imageUrlCache.set(value,data.publicUrl); return data.publicUrl;
+  }
+  if(Array.isArray(value))return Promise.all(value.map(cloudifyImages));
+  if(value && typeof value === "object"){const out={};for(const [k,v] of Object.entries(value))out[k]=await cloudifyImages(v);return out;}
+  return value;
+}
+function queueProfileSync(){ if(!db||!activeProfile)return; clearTimeout(profileSyncTimer); profileSyncTimer=setTimeout(syncProfile,900); }
+async function syncProfile(){ if(!db||!activeProfile)return; try{const snapshot=await cloudifyImages(profileSnapshot()); const {error}=await db.from("profile_state").upsert({profile_id:activeProfile.id,data:snapshot,updated_at:new Date().toISOString()},{onConflict:"profile_id"}); if(error)throw error; const st=$("status"); if(st)st.textContent="متزامن ✓";}catch(e){const st=$("status");if(st)st.textContent="تعذر المزامنة؛ البيانات محفوظة على هذا الجهاز. "+e.message;} }
+async function refreshProfiles(){ if(!db){profiles=[];return;} const {data,error}=await db.from("profiles").select("id,name,created_at").order("created_at"); if(error)throw error; profiles=data||[]; }
+async function chooseProfile(profile){
+  activeProfile=profile; localStorage.setItem("ruby:activeProfile",profile.id);
+  // Pull shared state before rendering. Preserve any existing local snapshot if cloud row is empty.
+  if(db){const {data,error}=await db.from("profile_state").select("data").eq("profile_id",profile.id).maybeSingle(); if(error)throw error;
+    if(data?.data){for(const [k,v] of Object.entries(data.data))rawSet.call(localStorage,`profile:${profile.id}:${k}`,v);}
+    else {
+      // One-time safe copy of pre-profile local data into the first selected profile.
+      const legacy=["legday:trial","ruby:custom","ruby:activeCustomSession","ruby:customHistory","legday:rest"];
+      for(const k of legacy){const v=rawGet.call(localStorage,k);if(v!==null)rawSet.call(localStorage,`profile:${profile.id}:${k.startsWith("legday:trial")?`legday:${profile.id}`:k}`,v);}
+      await syncProfile();
+    }
+  }
+  sessions=readLocal(); await load(); go("home");
+}
+async function createProfile(name){ name=name.trim(); if(!name)return; if(!db){alert("فعّلي إعدادات Supabase أولاً حتى تظهر الملفات على كل الأجهزة.");return;}
+  const {data,error}=await db.from("profiles").insert({name}).select("id,name,created_at").single(); if(error){alert("تعذر إنشاء الملف: "+error.message);return;} profiles.push(data); await chooseProfile(data);
+}
+async function removeProfile(profile){ if(!confirm(`حذف ملف «${profile.name}» مع كل بياناته نهائيًا؟`))return; const {error}=await db.from("profiles").delete().eq("id",profile.id); if(error){alert("تعذر الحذف: "+error.message);return;} profiles=profiles.filter(x=>x.id!==profile.id); if(activeProfile?.id===profile.id){activeProfile=null;sessions=[];page="profiles";} render(); }
 
-let user = null, sessions = [], customActive = null, customRunId = null, editingRunId = null, page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
+
+let activeProfile = null, profiles = [], profileSyncTimer = null, sessions = [], customActive = null, customRunId = null, editingRunId = null, page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
 const CUSTOM_SESSION_KEY = "ruby:activeCustomSession";
 const CUSTOM_HISTORY_KEY = "ruby:customHistory";
 function getCustomSession(){ try{return JSON.parse(localStorage.getItem(CUSTOM_SESSION_KEY)||"null");}catch{return null;} }
-function putCustomSession(v){ localStorage.setItem(CUSTOM_SESSION_KEY, JSON.stringify(v)); scheduleCustomSync(); }
-
-let customSyncBusy = false, customSyncTimer = null, customSnapshot = "";
-function scheduleCustomSync(){ if(customSyncTimer) return; customSyncTimer=setTimeout(()=>{customSyncTimer=null; syncCustomState();},700); }
-async function cloudImage(value, cache) {
-  if (typeof value !== "string" || !value.startsWith("data:image/") || !db || !user) return value;
-  if (cache.has(value)) return cache.get(value);
-  const parts=value.split(",");
-  const mime=(parts[0].match(/data:(.*?);base64/)||[])[1]||"image/jpeg";
-  const bytes=Uint8Array.from(atob(parts[1]), c=>c.charCodeAt(0));
-  const ext=mime.includes("png")?"png":mime.includes("webp")?"webp":"jpg";
-  const file=`${user.id}/${crypto.randomUUID()}.${ext}`;
-  const {error}=await db.storage.from("exercise-images").upload(file,bytes,{contentType:mime,upsert:false});
-  if(error) throw error;
-  const {data}=db.storage.from("exercise-images").getPublicUrl(file);
-  cache.set(value,data.publicUrl);
-  return data.publicUrl;
-}
-async function replaceImages(value, cache) {
-  if(Array.isArray(value)) return Promise.all(value.map(v=>replaceImages(v,cache)));
-  if(value && typeof value==="object"){
-    const out={};
-    for(const [k,v] of Object.entries(value)) out[k]=k==="image" ? await cloudImage(v,cache) : await replaceImages(v,cache);
-    return out;
-  }
-  return value;
-}
-function localCustomState(){
-  const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch{return null;}};
-  return {custom_templates:read("ruby:custom")||[],custom_active:read(CUSTOM_SESSION_KEY),custom_history:read(CUSTOM_HISTORY_KEY)||[]};
-}
-async function syncCustomState(){
-  if(!db||!user||customSyncBusy)return;
-  const local=localCustomState(), snapshot=JSON.stringify(local);
-  if(snapshot===customSnapshot)return;
-  customSyncBusy=true;
-  try{
-    const cache=new Map();
-    const cloudState=await replaceImages(local,cache);
-    const {error}=await db.from("user_state").upsert({user_id:user.id,...cloudState,updated_at:new Date().toISOString()},{onConflict:"user_id"});
-    if(error)throw error;
-    // Keep local data URI for offline use; cloud copy stores Storage URLs.
-    customSnapshot=snapshot;
-  }catch(err){console.warn("Custom cloud sync failed",err);$("status").textContent="تعذرت مزامنة تمارين Custom؛ بقيت محفوظة على هذا الجهاز.";}
-  finally{customSyncBusy=false;}
-}
-async function loadCustomState(){
-  if(!db||!user)return;
-  try{
-    const {data,error}=await db.from("user_state").select("custom_templates,custom_active,custom_history").eq("user_id",user.id).maybeSingle();
-    if(error)throw error;
-    if(data){
-      const localBefore=localCustomState();
-      const cloudTemplates=data.custom_templates||[];
-      const templateMap=new Map((localBefore.custom_templates||[]).map(x=>[x.id,x]));
-      for(const item of cloudTemplates) templateMap.set(item.id,item);
-      const cloudHistory=data.custom_history||[];
-      const historyMap=new Map((localBefore.custom_history||[]).map(x=>[x.id,x]));
-      for(const item of cloudHistory) historyMap.set(item.id,item);
-      const mergedTemplates=[...templateMap.values()];
-      const mergedHistory=[...historyMap.values()].sort((a,b)=>(a.started||0)-(b.started||0));
-      const mergedActive=data.custom_active||localBefore.custom_active;
-      localStorage.setItem("ruby:custom",JSON.stringify(mergedTemplates));
-      if(mergedActive) localStorage.setItem(CUSTOM_SESSION_KEY,JSON.stringify(mergedActive)); else localStorage.removeItem(CUSTOM_SESSION_KEY);
-      localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(mergedHistory));
-      customSnapshot="";
-      await syncCustomState();
-    } else {
-      // First sign-in: migrate existing browser-only Custom data to the cloud.
-      customSnapshot="";
-      await syncCustomState();
-    }
-  }catch(err){console.warn("Could not load custom cloud data",err);notice="تعذر تحميل بيانات Custom من السحابة. لم نحذف النسخة المحلية.";}
-}
-setInterval(()=>{if(db&&user)syncCustomState();},6000);
+function putCustomSession(v){ localStorage.setItem(CUSTOM_SESSION_KEY, JSON.stringify(v)); }
 function ensureCustomSession(){ let s=getCustomSession(); if(!s || s.ended){ s={id:"cs-"+Date.now(),started:Date.now(),ended:null,exercises:[]}; putCustomSession(s); } return s; }
 function saveCustomHistory(){ const s=getCustomSession(); if(!s)return false; if(!s.exercises.length){ alert("أضيفي تمرينًا واحدًا على الأقل قبل إنهاء الجلسة."); return false; }
   s.ended=Date.now(); const hist=JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]"); hist.push(s); localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(hist)); localStorage.removeItem(CUSTOM_SESSION_KEY); notice="تم إنهاء جلسة Custom وحفظها في السجل ✓"; go("history"); return true; }
@@ -102,7 +72,7 @@ function deleteLegSession(id){
   const target=sessions.find(x=>x.id===id); if(!target)return;
   if(!confirm("هل أنتِ متأكدة من حذف هذه الجلسة نهائيًا؟"))return;
   sessions=sessions.filter(x=>x.id!==id); writeLocal();
-  if(db&&user){ db.from("sessions").delete().eq("id",id).eq("user_id",user.id).then(({error})=>{if(error){notice="حُذفت من هذا الجهاز، لكن تعذر حذفها من السحابة.";render();}}); }
+  queueProfileSync();
   notice="تم حذف الجلسة من السجل ✓"; if(view===id)view=null; render();
 }
 function deleteCustomSession(id){
@@ -125,57 +95,14 @@ const card = (...k) => h("section", {className:"card"}, ...k);
 const p = (t, c = "") => h("p", {textContent:t, className:c});
 
 /* ---------- الحفظ: نسخة على الجهاز فوراً، ثم Supabase ---------- */
-const key = () => "legday:" + (user ? user.id : "trial");
+const key = () => "legday:" + (activeProfile ? activeProfile.id : "trial");
 const readLocal = () => { try { return JSON.parse(localStorage.getItem(key())) || []; } catch { return []; } };
 function writeLocal() { try { localStorage.setItem(key(), JSON.stringify(sessions)); } catch { $("status").textContent = "تعذر الحفظ على الجهاز"; } }
 let syncing = false;
-async function sync() {
-  if (!db || !user) { $("status").textContent = cloud ? "" : "الحفظ محلي على هذا الجهاز فقط"; return; }
-  if (syncing) return;
-  syncing = true;
-  try {
-    let s;
-    while ((s = sessions.find(x => x.dirty))) {
-      const stamp = s.updated, {dirty, ...data} = s;
-      $("status").textContent = "جاري الحفظ…";
-      const {error} = await db.from("sessions").upsert({id:s.id, user_id:user.id, data, updated_at:new Date(stamp).toISOString()});
-      if (error) throw error;
-      if (s.updated === stamp) s.dirty = false;
-      writeLocal();
-    }
-    $("status").textContent = "محفوظ ✓";
-  } catch {
-    $("status").textContent = "ما انحفظ في السحابة، محفوظ على جهازك وبنعيد المحاولة";
-  } finally { syncing = false; }
-}
-setInterval(sync, 8000); addEventListener("online", sync);
-function save(s) { s.updated = Date.now(); s.dirty = true; writeLocal(); sync(); }
-async function load() {
-  sessions = readLocal();
-  if (user) {
-    // Include pre-account trial sessions so they can be migrated into this account.
-    try {
-      const trial = JSON.parse(localStorage.getItem("legday:trial") || "[]");
-      for (const item of trial) if (!sessions.some(x => x.id === item.id)) sessions.push(item);
-    } catch {}
-  }
-  if (db && user) {
-    const {data, error} = await db.from("sessions").select("id,data");
-    if (error) notice = "ما قدرنا نجيب السجل من السحابة. تأكدي من الاتصال وأعيدي فتح الموقع.";
-    else {
-      const remoteIds = new Set(data.map(row => row.id));
-      for (const {data:r} of data) {
-        const i = sessions.findIndex(x => x.id === r.id);
-        if (i < 0) sessions.push({...r, dirty:false});
-        else if (r.updated > sessions[i].updated) sessions[i] = {...r, dirty:false};
-      }
-      // First login migration: upload local-only sessions without deleting local copies.
-      for (const local of sessions) if (!remoteIds.has(local.id)) { local.dirty=true; local.updated=local.updated||Date.now(); }
-    }
-  }
-  sessions.sort((a, b) => a.started - b.started);
-  writeLocal(); sync();
-}
+async function sync() { if(!activeProfile){const st=$("status");if(st)st.textContent="";return;} if(syncing)return; syncing=true; try{await syncProfile();}finally{syncing=false;} }
+function save(s) { s.updated=Date.now(); s.dirty=true; writeLocal(); queueProfileSync(); }
+async function load() { sessions=readLocal(); sessions.sort((a,b)=>a.started-b.started); writeLocal(); if(activeProfile)queueProfileSync(); }
+setInterval(sync,10000); addEventListener("online",sync);
 
 /* ---------- الجلسة ---------- */
 const current = () => [...sessions].reverse().find(s => !s.ended);
@@ -250,15 +177,23 @@ function picture(name, link, x, label) {
 const pages = {
   welcome: () => [
     h("h1", {className:"in", textContent:"هلا بالمعضلة روبي 🌸"}), p("مستعدة نبدأ؟", "in"),
-    btn("شعضل يعني شعضل", () => { unlockSound(); go(cloud && !user ? "login" : "home"); }, "main big in2"),
+    btn("شعضل يعني شعضل", () => { unlockSound(); go(activeProfile ? "home" : "profiles"); }, "main big in2"),
     h("p", {className:"en in2", textContent:"Let's get stronger ♡"})],
 
+  profiles: () => {
+    const name=h("input",{id:"newProfileName",placeholder:"اسم الملف الشخصي",maxlength:40});
+    return [h("h1",{textContent:"اختاري ملفك الشخصي 🌸"}),p("كل ملف له تمارينه وسجله وصوره بشكل مستقل."),
+      card(h("h3",{textContent:"إنشاء ملف جديد"}),name,btn("إنشاء الملف",()=>createProfile(name.value),"main")),
+      profiles.length ? h("div",{},h("h3",{textContent:"الملفات الموجودة"}),...profiles.map(pr=>card(h("h3",{textContent:pr.name}),btn("دخول",()=>chooseProfile(pr),"main"),btn("حذف الملف",()=>removeProfile(pr),"danger")))) : p("ما فيه ملفات شخصية حتى الآن."),
+      p("أي شخص يفتح الموقع يستطيع إنشاء الملفات وتعديلها وحذفها.","mute")];
+  },
   home: () => [
     h("h1", {textContent:"Ruby fit"}),
     p("اختاري تمرينك اليوم"),
     card(h("h2", {textContent:"Leg Day"}), p("جدول التمارين الجاهز"), btn("ابدئي Leg Day", () => go("day"), "main big")),
     card(h("h2", {textContent:"Custom"}), p("أنشئي تمارينك بنفسك"), btn("افتحي Custom", () => go("custom"), "main big")),
-    btn("سجل التمارين", () => go("history"))
+    btn("سجل التمارين", () => go("history")),
+    btn("تغيير الملف الشخصي · "+(activeProfile?.name||""),()=>{activeProfile=null;sessions=[];go("profiles");})
   ],
   custom: () => {
     const items = JSON.parse(localStorage.getItem("ruby:custom") || "[]");
@@ -322,24 +257,6 @@ const pages = {
     return [h("h1",{textContent:e.name}),e.image?h("img",{src:e.image,className:"custom-photo",alt:e.name}):p("لا توجد صورة لهذا التمرين"),...setCards,rest?restBox():null,
       btn("إكمال التمرين والعودة لإضافة تمرين",()=>{e.status="done";e.completedAt=Date.now();putCustomSession(ss);rest=null;customRunId=null;notice="اكتمل التمرين ✓ أضيفي التمرين التالي";go("custom-new");},"main"),btn("العودة لإضافة تمرين لاحقًا",()=>{putCustomSession(ss);rest=null;customRunId=null;go("custom-new");})];
   },
-  login: () => {
-    const email = h("input", {id:"email", type:"email", required:true, autocomplete:"email", dir:"ltr"});
-    const pass = h("input", {id:"pass", type:"password", required:true, minLength:6, autocomplete:"current-password", dir:"ltr"});
-    const msg = p(db ? "" : "تعذر تحميل خدمة الدخول. تأكدي من الإنترنت وحدثي الصفحة.");
-    const auth = async signup => {
-      if (!db || !email.reportValidity() || !pass.reportValidity()) return;
-      msg.textContent = "لحظة…";
-      const creds = {email:email.value, password:pass.value};
-      const {data, error} = signup ? await db.auth.signUp(creds) : await db.auth.signInWithPassword(creds);
-      if (error) msg.textContent = "ما تم: " + error.message;
-      else if (!data.session) msg.textContent = "أرسلنا رسالة تأكيد لإيميلك. أكديه ثم سجلي دخول.";
-      else { user = data.session.user; await load(); go("home"); }
-    };
-    return [h("h1", {textContent:"تسجيل الدخول"}), p("عشان ينحفظ تقدمك"),
-      h("form", {className:"card", onsubmit:e => { e.preventDefault(); auth(false); }},
-        h("label", {}, "الإيميل", email), h("label", {}, "كلمة المرور (6 أحرف أو أكثر)", pass),
-        h("button", {type:"submit", className:"main", textContent:"دخول"}), btn("حساب جديد", () => auth(true)), msg)];
-  },
   day: () => {
     const s = current(), pct = s ? Math.round(setsDone(s) / 15 * 100) : 0;
     return [h("h1", {className:"en", textContent:"Leg Day"}),
@@ -349,7 +266,7 @@ const pages = {
         EX.map(e => h("li", {textContent:e.en + " – " + e.ar.split(" – ")[0] + (s?.ex[e.id].status === "done" ? " ✓" : s?.ex[e.id].status === "skipped" ? " (متجاوز)" : "")})))),
       btn(s ? "متابعة التمرين" : "بدء التمرين", () => { unlockSound(); const t = current() || newSession(); go(t.last); }, "main big"),
       btn("Workout History – سجل التمارين", () => go("history")),
-      user ? btn("تسجيل خروج", async () => { await sync(); await db.auth.signOut(); user = null; sessions = []; $("status").textContent = ""; go("welcome"); }) : null];
+      btn("تغيير الملف الشخصي",()=>{activeProfile=null;sessions=[];go("profiles");},"secondary")];
   },
   warmup: () => {
     const s = current(); if (!s) return pages.day();
@@ -463,12 +380,14 @@ function render() {
   const app = $("app");
   app.className = page === "welcome" || page === "end" ? "center" : "";
   const out = page.startsWith("ex:") ? pages.exercise(+page.slice(3)) : pages[page]();
-  if (!["welcome","home"].includes(page)) out.unshift(btn("⌂ Home", () => go("home"), "home-button"));
+  if (!["welcome","home","profiles"].includes(page)) out.unshift(btn("⌂ Home", () => go("home"), "home-button"));
   app.replaceChildren(...out.flat().filter(Boolean));
 }
 (async () => {
   render();
-  if (!db) { await load(); return; }
-  const {data} = await db.auth.getSession();
-  if (data.session) { user = data.session.user; await load(); if (page !== "welcome") render(); }
+  if(!db){notice="أضيفي رابط Supabase ومفتاح Publishable في config.js لتفعيل الملفات المشتركة."; if(page==="welcome")render(); return;}
+  try{await refreshProfiles(); const saved=localStorage.getItem("ruby:activeProfile"); const found=profiles.find(x=>x.id===saved);
+    if(found){await chooseProfile(found);}
+    else {page="profiles";render();}
+  }catch(e){notice="تعذر الاتصال بقاعدة البيانات: "+e.message; page="profiles";render();}
 })();
