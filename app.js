@@ -20,7 +20,81 @@ let user = null, sessions = [], customActive = null, customRunId = null, editing
 const CUSTOM_SESSION_KEY = "ruby:activeCustomSession";
 const CUSTOM_HISTORY_KEY = "ruby:customHistory";
 function getCustomSession(){ try{return JSON.parse(localStorage.getItem(CUSTOM_SESSION_KEY)||"null");}catch{return null;} }
-function putCustomSession(v){ localStorage.setItem(CUSTOM_SESSION_KEY, JSON.stringify(v)); }
+function putCustomSession(v){ localStorage.setItem(CUSTOM_SESSION_KEY, JSON.stringify(v)); scheduleCustomSync(); }
+
+let customSyncBusy = false, customSyncTimer = null, customSnapshot = "";
+function scheduleCustomSync(){ if(customSyncTimer) return; customSyncTimer=setTimeout(()=>{customSyncTimer=null; syncCustomState();},700); }
+async function cloudImage(value, cache) {
+  if (typeof value !== "string" || !value.startsWith("data:image/") || !db || !user) return value;
+  if (cache.has(value)) return cache.get(value);
+  const parts=value.split(",");
+  const mime=(parts[0].match(/data:(.*?);base64/)||[])[1]||"image/jpeg";
+  const bytes=Uint8Array.from(atob(parts[1]), c=>c.charCodeAt(0));
+  const ext=mime.includes("png")?"png":mime.includes("webp")?"webp":"jpg";
+  const file=`${user.id}/${crypto.randomUUID()}.${ext}`;
+  const {error}=await db.storage.from("exercise-images").upload(file,bytes,{contentType:mime,upsert:false});
+  if(error) throw error;
+  const {data}=db.storage.from("exercise-images").getPublicUrl(file);
+  cache.set(value,data.publicUrl);
+  return data.publicUrl;
+}
+async function replaceImages(value, cache) {
+  if(Array.isArray(value)) return Promise.all(value.map(v=>replaceImages(v,cache)));
+  if(value && typeof value==="object"){
+    const out={};
+    for(const [k,v] of Object.entries(value)) out[k]=k==="image" ? await cloudImage(v,cache) : await replaceImages(v,cache);
+    return out;
+  }
+  return value;
+}
+function localCustomState(){
+  const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"null");}catch{return null;}};
+  return {custom_templates:read("ruby:custom")||[],custom_active:read(CUSTOM_SESSION_KEY),custom_history:read(CUSTOM_HISTORY_KEY)||[]};
+}
+async function syncCustomState(){
+  if(!db||!user||customSyncBusy)return;
+  const local=localCustomState(), snapshot=JSON.stringify(local);
+  if(snapshot===customSnapshot)return;
+  customSyncBusy=true;
+  try{
+    const cache=new Map();
+    const cloudState=await replaceImages(local,cache);
+    const {error}=await db.from("user_state").upsert({user_id:user.id,...cloudState,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+    if(error)throw error;
+    // Keep local data URI for offline use; cloud copy stores Storage URLs.
+    customSnapshot=snapshot;
+  }catch(err){console.warn("Custom cloud sync failed",err);$("status").textContent="تعذرت مزامنة تمارين Custom؛ بقيت محفوظة على هذا الجهاز.";}
+  finally{customSyncBusy=false;}
+}
+async function loadCustomState(){
+  if(!db||!user)return;
+  try{
+    const {data,error}=await db.from("user_state").select("custom_templates,custom_active,custom_history").eq("user_id",user.id).maybeSingle();
+    if(error)throw error;
+    if(data){
+      const localBefore=localCustomState();
+      const cloudTemplates=data.custom_templates||[];
+      const templateMap=new Map((localBefore.custom_templates||[]).map(x=>[x.id,x]));
+      for(const item of cloudTemplates) templateMap.set(item.id,item);
+      const cloudHistory=data.custom_history||[];
+      const historyMap=new Map((localBefore.custom_history||[]).map(x=>[x.id,x]));
+      for(const item of cloudHistory) historyMap.set(item.id,item);
+      const mergedTemplates=[...templateMap.values()];
+      const mergedHistory=[...historyMap.values()].sort((a,b)=>(a.started||0)-(b.started||0));
+      const mergedActive=data.custom_active||localBefore.custom_active;
+      localStorage.setItem("ruby:custom",JSON.stringify(mergedTemplates));
+      if(mergedActive) localStorage.setItem(CUSTOM_SESSION_KEY,JSON.stringify(mergedActive)); else localStorage.removeItem(CUSTOM_SESSION_KEY);
+      localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(mergedHistory));
+      customSnapshot="";
+      await syncCustomState();
+    } else {
+      // First sign-in: migrate existing browser-only Custom data to the cloud.
+      customSnapshot="";
+      await syncCustomState();
+    }
+  }catch(err){console.warn("Could not load custom cloud data",err);notice="تعذر تحميل بيانات Custom من السحابة. لم نحذف النسخة المحلية.";}
+}
+setInterval(()=>{if(db&&user)syncCustomState();},6000);
 function ensureCustomSession(){ let s=getCustomSession(); if(!s || s.ended){ s={id:"cs-"+Date.now(),started:Date.now(),ended:null,exercises:[]}; putCustomSession(s); } return s; }
 function saveCustomHistory(){ const s=getCustomSession(); if(!s)return false; if(!s.exercises.length){ alert("أضيفي تمرينًا واحدًا على الأقل قبل إنهاء الجلسة."); return false; }
   s.ended=Date.now(); const hist=JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]"); hist.push(s); localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(hist)); localStorage.removeItem(CUSTOM_SESSION_KEY); notice="تم إنهاء جلسة Custom وحفظها في السجل ✓"; go("history"); return true; }
@@ -78,13 +152,25 @@ setInterval(sync, 8000); addEventListener("online", sync);
 function save(s) { s.updated = Date.now(); s.dirty = true; writeLocal(); sync(); }
 async function load() {
   sessions = readLocal();
+  if (user) {
+    // Include pre-account trial sessions so they can be migrated into this account.
+    try {
+      const trial = JSON.parse(localStorage.getItem("legday:trial") || "[]");
+      for (const item of trial) if (!sessions.some(x => x.id === item.id)) sessions.push(item);
+    } catch {}
+  }
   if (db && user) {
-    const {data, error} = await db.from("sessions").select("data");
+    const {data, error} = await db.from("sessions").select("id,data");
     if (error) notice = "ما قدرنا نجيب السجل من السحابة. تأكدي من الاتصال وأعيدي فتح الموقع.";
-    else for (const {data:r} of data) {
-      const i = sessions.findIndex(x => x.id === r.id);
-      if (i < 0) sessions.push({...r, dirty:false});
-      else if (r.updated > sessions[i].updated) sessions[i] = {...r, dirty:false};
+    else {
+      const remoteIds = new Set(data.map(row => row.id));
+      for (const {data:r} of data) {
+        const i = sessions.findIndex(x => x.id === r.id);
+        if (i < 0) sessions.push({...r, dirty:false});
+        else if (r.updated > sessions[i].updated) sessions[i] = {...r, dirty:false};
+      }
+      // First login migration: upload local-only sessions without deleting local copies.
+      for (const local of sessions) if (!remoteIds.has(local.id)) { local.dirty=true; local.updated=local.updated||Date.now(); }
     }
   }
   sessions.sort((a, b) => a.started - b.started);
