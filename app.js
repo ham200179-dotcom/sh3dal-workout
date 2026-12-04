@@ -16,7 +16,7 @@ const url = s => "https://kardiodigital.com/en/exercises/" + s + "/";
 const cloud = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
 const db = cloud && window.supabase ? window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY) : null;
 
-let user = null, sessions = [], page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
+let user = null, sessions = [], customActive = null, page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
 const $ = id => document.getElementById(id);
 function h(tag, props, ...kids) {
   const n = document.createElement(tag);
@@ -141,9 +141,53 @@ function picture(name, link, x, label) {
 }
 const pages = {
   welcome: () => [
-    h("h1", {className:"in", textContent:"هلا بالمعضلة 🌸"}), p("مستعدة نبدأ؟", "in"),
-    btn("شعضل يعني شعضل", () => { unlockSound(); go(cloud && !user ? "login" : "day"); }, "main big in2"),
+    h("h1", {className:"in", textContent:"هلا بالمعضلة روبي 🌸"}), p("مستعدة نبدأ؟", "in"),
+    btn("شعضل يعني شعضل", () => { unlockSound(); go(cloud && !user ? "login" : "home"); }, "main big in2"),
     h("p", {className:"en in2", textContent:"Let's get stronger ♡"})],
+
+  home: () => [
+    h("h1", {textContent:"روبي قوية"}),
+    p("اختاري تمرينك اليوم"),
+    card(h("h2", {textContent:"Leg Day"}), p("جدول التمارين الجاهز"), btn("ابدئي Leg Day", () => go("day"), "main big")),
+    card(h("h2", {textContent:"Custom"}), p("أنشئي تمارينك بنفسك"), btn("افتحي Custom", () => go("custom"), "main big")),
+    btn("سجل التمارين", () => go("history"))
+  ],
+  custom: () => {
+    const items = JSON.parse(localStorage.getItem("ruby:custom") || "[]");
+    return [h("h1", {textContent:"Custom"}),
+      p("تمارينك الخاصة"),
+      btn("إضافة تمرين +", () => go("custom-new"), "main big"),
+      items.length ? items.map(e => card(h("h3", {textContent:e.name}), e.image ? h("img",{src:e.image, className:"custom-photo", alt:e.name}) : p("لا توجد صورة بعد"), p("المجموعات: "+e.sets),
+        btn("ابدئي التمرين", () => { customActive=e.id; go("custom-run"); }, "main"),
+        btn("حذف التمرين", () => { if(confirm("حذف التمرين؟")) { localStorage.setItem("ruby:custom",JSON.stringify(items.filter(x=>x.id!==e.id))); render(); } }))) : p("ما أضفتِ تمارين حتى الآن.")];
+  },
+  "custom-new": () => {
+    const name=h("input",{id:"cname",placeholder:"اسم التمرين",required:true});
+    const sets=h("input",{id:"csets",type:"number",min:1,value:3});
+    const reps=h("input",{id:"creps",type:"number",min:0,value:10});
+    const photo=h("input",{id:"cphoto",type:"file",accept:"image/*",capture:"environment"});
+    const preview=h("img",{id:"cpreview",className:"custom-photo",hidden:true});
+    let image="";
+    photo.onchange=()=>{const f=photo.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{image=r.result;preview.src=image;preview.hidden=false;};r.readAsDataURL(f);};
+    const saveBtn=btn("حفظ التمرين",()=>{if(!name.value.trim())return name.reportValidity();const a=JSON.parse(localStorage.getItem("ruby:custom")||"[]");a.push({id:crypto.randomUUID(),name:name.value.trim(),sets:Math.max(1,+sets.value||1),reps:Math.max(0,+reps.value||0),image});localStorage.setItem("ruby:custom",JSON.stringify(a));go("custom");},"main");
+    return [h("h1",{textContent:"إضافة تمرين"}),card(h("label",{},"اسم التمرين",name),h("label",{},"عدد المجموعات",sets),h("label",{},"التكرارات المستهدفة",reps),h("label",{},"تصوير الجهاز أو اختيار صورة",photo),preview,saveBtn),btn("رجوع",()=>go("custom"))];
+  },
+  "custom-run": () => {
+    const items=JSON.parse(localStorage.getItem("ruby:custom")||"[]"), e=items.find(x=>x.id===customActive);
+    if(!e)return pages.custom();
+    let logs=JSON.parse(localStorage.getItem("ruby:logs")||"{}");let vals=logs[e.id]||Array.from({length:e.sets},()=>({reps:e.reps,weight:0}));
+    while(vals.length<e.sets)vals.push({reps:e.reps,weight:0});
+    const save=()=>{logs[e.id]=vals;localStorage.setItem("ruby:logs",JSON.stringify(logs));};
+    return [h("h1",{textContent:e.name}),e.image?h("img",{src:e.image,className:"custom-photo"}):p("لا توجد صورة لهذا التمرين"),
+      ...vals.map((v,i)=>card(h("h3",{textContent:"Set "+(i+1)}),
+        p("التكرارات"),
+        h("div",{className:"counter"},btn("−",()=>{v.reps=Math.max(0,v.reps-1);save();render();}),h("strong",{textContent:v.reps}),btn("+",()=>{v.reps++;save();render();})),
+        p("الوزن (kg)"),
+        h("div",{className:"counter"},btn("−",()=>{v.weight=Math.max(0,v.weight-5);save();render();}),h("input",{type:"number",step:"any",value:v.weight,onchange:ev=>{v.weight=Math.max(0,+ev.target.value||0);save();}}),btn("+",()=>{v.weight+=5;save();render();})),
+        h("div",{className:"row"},...[10,15,20,25,30,35,40,45,50].map(n=>btn(String(n),()=>{v.weight=n;save();render();})))
+      )),
+      btn("حفظ والعودة",()=>go("custom"),"main")];
+  },
   login: () => {
     const email = h("input", {id:"email", type:"email", required:true, autocomplete:"email", dir:"ltr"});
     const pass = h("input", {id:"pass", type:"password", required:true, minLength:6, autocomplete:"current-password", dir:"ltr"});
@@ -155,7 +199,7 @@ const pages = {
       const {data, error} = signup ? await db.auth.signUp(creds) : await db.auth.signInWithPassword(creds);
       if (error) msg.textContent = "ما تم: " + error.message;
       else if (!data.session) msg.textContent = "أرسلنا رسالة تأكيد لإيميلك. أكديه ثم سجلي دخول.";
-      else { user = data.session.user; await load(); go("day"); }
+      else { user = data.session.user; await load(); go("home"); }
     };
     return [h("h1", {textContent:"تسجيل الدخول"}), p("عشان ينحفظ تقدمك"),
       h("form", {className:"card", onsubmit:e => { e.preventDefault(); auth(false); }},
@@ -164,9 +208,9 @@ const pages = {
   },
   day: () => {
     const s = current(), pct = s ? Math.round(setsDone(s) / 15 * 100) : 0;
-    return [h("h1", {className:"en", textContent:"Day 1 – Leg Day"}),
+    return [h("h1", {className:"en", textContent:"Leg Day"}),
       notice ? p(notice, "alert") : null,
-      card(p("اليوم الأول · عدد التمارين: 5 · الإحماء: 5 دقائق"), p("نسبة الإنجاز: " + pct + "%"), h("progress", {max:100, value:pct})),
+      card(p("Leg Day · عدد التمارين: 5 · الإحماء: 5 دقائق"), p("نسبة الإنجاز: " + pct + "%"), h("progress", {max:100, value:pct})),
       card(h("ul", {}, h("li", {textContent:"Bike – إحماء" + (s?.warm.done ? " ✓" : "")}),
         EX.map(e => h("li", {textContent:e.en + " – " + e.ar.split(" – ")[0] + (s?.ex[e.id].status === "done" ? " ✓" : s?.ex[e.id].status === "skipped" ? " (متجاوز)" : "")})))),
       btn(s ? "متابعة التمرين" : "بدء التمرين", () => { unlockSound(); const t = current() || newSession(); go(t.last); }, "main big"),
@@ -190,21 +234,28 @@ const pages = {
     const next = () => go(i < 4 ? "ex:" + (i + 1) : "summary");
     const setCard = (x, j) => {
       const locked = j > 0 && !d.sets[j - 1];
-      const reps = h("input", {id:"reps" + j, type:"number", min:0, step:1, inputMode:"numeric", value:x ? x.reps : (d.draft?.["r" + j] ?? ""), disabled:locked, required:true});
-      const kg = h("input", {id:"kg" + j, type:"number", min:0, step:"any", inputMode:"decimal", value:x ? (x.weight ?? "") : (d.draft?.["w" + j] ?? ""), disabled:locked});
-      reps.oninput = () => { (d.draft ||= {})["r" + j] = reps.value; save(s); };
-      kg.oninput = () => { (d.draft ||= {})["w" + j] = kg.value; save(s); };
-      return h("form", {className:"card" + (x ? " done" : ""), noValidate:true, onsubmit:ev => {
-          ev.preventDefault();
-          if (reps.value === "" || !Number.isInteger(+reps.value) || +reps.value < 0 || +kg.value < 0) { reps.setCustomValidity("اكتبي عدد العدات"); reps.reportValidity(); reps.setCustomValidity(""); return; }
-          unlockSound();
-          d.sets[j] = {reps:+reps.value, weight:kg.value === "" ? null : +kg.value};
-          if (d.status === "skipped") d.status = "open";
-          save(s); startRest(); render();
-        }},
-        h("h3", {textContent:"الجولة " + (j + 1) + (j < 2 ? " · الهدف 10 عدات" : " · للفشل العضلي") + (x ? " ✓" : "")}),
-        h("div", {className:"row"}, h("label", {}, "العدات الفعلية", reps), h("label", {}, "الوزن (كجم)", kg)),
-        h("button", {type:"submit", className:x ? "" : "main", textContent:x ? "حفظ التعديل" : "تسجيل الجولة", disabled:locked}));
+      const draft = d.draft ||= {};
+      const repsVal = x ? x.reps : (draft["r"+j] ?? 10);
+      const weightVal = x ? (x.weight ?? 0) : (draft["w"+j] ?? 0);
+      const update = (field,val) => {
+        if(x){ x[field]=val; } else { draft[field==="reps"?"r"+j:"w"+j]=val; }
+        save(s);
+      };
+      const counter = (label,value,step,min,field,manualStep) => card(
+        h("h3",{textContent:label}),
+        h("div",{className:"counter"},
+          btn("−",()=>{update(field,Math.max(min,value-step));render();},"",locked),
+          h("strong",{textContent:value}),
+          btn("+",()=>{update(field,value+step);render();},"",locked)),
+        h("label",{},"تعديل يدوي",h("input",{type:"number",min,step:manualStep,value,onchange:ev=>{update(field,Math.max(min,+ev.target.value||0));render();},disabled:locked}))
+      );
+      return h("section",{className:"card"+(x?" done":"")},
+        h("h3",{textContent:"الجولة "+(j+1)+(j<2?" · الهدف 10 عدات":" · للفشل العضلي")+(x?" ✓":"")}),
+        counter("التكرارات",repsVal,1,0,"reps",1),
+        counter("الوزن (kg)",weightVal,5,0,"weight","any"),
+        !x ? btn("تسجيل الجولة",()=>{d.sets[j]={reps:repsVal,weight:weightVal};save(s);startRest();render();},"main",locked) :
+          btn("حفظ التعديل",()=>{save(s);render();},"main",locked)
+      );
     };
     const skipBox = h("div", {className:"card", hidden:true}, p("متأكدة تبين تتجاوزين التمرين؟ بينحسب متجاوز مو مكتمل."),
       h("div", {className:"row"}, btn("إيه، تجاوزي", () => { d.status = "skipped"; save(s); next(); }, "main"), btn("لا", () => skipBox.hidden = true)));
@@ -223,7 +274,7 @@ const pages = {
         btn(i ? "التمرين السابق" : "الرجوع للإحماء", () => go(i ? "ex:" + (i - 1) : "warmup")),
         btn(i < 4 ? "التمرين التالي" : "ملخص اليوم", next, "", d.status === "open")),
       d.status === "done" ? null : btn("تجاوز التمرين", () => { skipBox.hidden = false; skipBox.scrollIntoView({block:"nearest"}); }),
-      skipBox, btn("صفحة اليوم", () => go("day"))];
+      skipBox, btn("Leg Day", () => go("day"))];
   },
   summary: () => {
     const s = current(); if (!s) return pages.day();
@@ -241,7 +292,7 @@ const pages = {
     ["الحين استرخي", "وفكي شعرك", "وخشي بخار وساونا", "أو العكس، انتي أدرى", "وجاكوزي حار", "واختميها بجاكوزي بارد (اختياري)", "عشان الاستشفاء العضلي"].map(t => p(t)),
     h("h2", {textContent:"ومبروك صرتي ما تعرفي تنزلي من الدرج"}),
     p("الجاكوزي البارد مو شرط للاستشفاء.", "mute"),
-    btn("سجل التمارين", () => go("history")), btn("صفحة اليوم", () => go("day"))],
+    btn("سجل التمارين", () => go("history")), btn("Leg Day", () => go("day"))],
   history: () => [h("h1", {textContent:"Workout History – سجل التمارين"}),
     sessions.length ? [...sessions].reverse().map(s => card(h("h3", {textContent:date(s.started)}),
       p(state(s) + " · " + new Date(s.started).toLocaleTimeString("ar-SA", {hour:"numeric", minute:"2-digit"})),
@@ -265,6 +316,7 @@ function render() {
   const app = $("app");
   app.className = page === "welcome" || page === "end" ? "center" : "";
   const out = page.startsWith("ex:") ? pages.exercise(+page.slice(3)) : pages[page]();
+  if (!["welcome","home"].includes(page)) out.unshift(btn("⌂ Home", () => go("home"), "home-button"));
   app.replaceChildren(...out.flat().filter(Boolean));
 }
 (async () => {

@@ -28,3 +28,9 @@ progress{width:100%;height:12px;accent-color:var(--deep)}
 ul{margin:0;padding-inline-start:20px}
 #status{position:fixed;bottom:0;inset-inline:0;margin:0;text-align:center;background:var(--white);font-size:.85rem;color:var(--mauve)}
 #status:empty{display:none}
+
+.home-button{position:sticky;top:8px;z-index:5;justify-self:start;background:#fff9}
+.counter{display:flex;align-items:center;justify-content:center;gap:14px}
+.counter strong{font-size:2rem;min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+.counter button{min-width:54px;font-size:1.4rem}
+.custom-photo{display:block;width:100%;max-height:300px;object-fit:contain;border-radius:18px;background:#fbe3ec}
