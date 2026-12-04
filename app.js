@@ -1,76 +1,347 @@
-const C = window.CONFIG || {};
+const C = window.CONFIG;
 const EX = [
- {id:"leg-extension",en:"Leg Extension",ar:"تمديد الأرجل – جهاز الفخذ الأمامي",img:"01_Leg_Extension",url:"leg-extension",muscles:"عضلات الفخذ الأمامية",how:["اضبطي المسند بحيث تكون ركبتك على محاذاة محور الجهاز، والوسادة فوق الكاحل.","امسكي المقابض وخلي ظهرك على المسند.","مدي رجليك بهدوء ثم انزلي ببطء وتحكم."]},
- {id:"leg-curl",en:"Leg Curl",ar:"ثني الأرجل",img:"02_Leg_Curl",url:"leg-curl",muscles:"عضلات الفخذ الخلفية",how:["اضبطي الجهاز بحيث تكون الركبة بمحاذاة محور الجهاز.","ثبتي حوضك وامسكي المقابض.","اثني الركبتين ثم ارجعي ببطء."]},
- {id:"hip-abduction",en:"Hip Abduction",ar:"فتح الورك",img:"03_Hip_Abduction",url:"hip-abduction",muscles:"عضلات المؤخرة الجانبية",how:["اجلسي وظهرك على المسند والوسائد من خارج الركب.","ادفعي الرجلين للخارج ثم ارجعي ببطء."]},
- {id:"hip-adduction",en:"Hip Adduction",ar:"ضم الأرجل",img:"04_Hip_Adduction",url:"hip-adduction",muscles:"عضلات الفخذ الداخلية",how:["اجلسي والوسائد من داخل الركب.","ضمي الرجلين بهدوء ثم افتحي ببطء."]},
- {id:"seated-calf-raise",en:"Seated Calf Raise",ar:"رفع السمانة جالس",img:"05_Seated_Calf_Raise",url:"seated-calf-raise",muscles:"عضلات السمانة",how:["ضعي مقدمة القدم على المنصة والوسادة فوق الفخذ.","ارفعي الكعب ثم انزليه ببطء."]}
+ {id:"leg-extension",en:"Leg Extension",ar:"تمديد الأرجل – جهاز الفخذ الأمامي",img:"01_Leg_Extension",x:86,
+  muscles:"عضلات الفخذ الأمامية",how:["اضبطي المسند بحيث تكون ركبتك على محاذاة محور الجهاز، والوسادة فوق الكاحل.","امسكي المقابض وخلي ظهرك على المسند.","مدي رجلينك بهدوء بدون ما تقفلين الركبة بقوة.","نزليها ببطء وتحكم."]},
+ {id:"leg-curl",en:"Leg Curl",ar:"ثني الأرجل",img:"02_Leg_Curl",x:82,
+  muscles:"عضلات الفخذ الخلفية",how:["انسدحي والركبة على محاذاة محور الجهاز، والوسادة فوق الكعب من الخلف.","ثبتي حوضك على المقعد وامسكي المقابض.","اثني ركبك وقربي الوسادة لمؤخرتك.","رجعيها ببطء بدون ما ترتخي مرة وحدة."]},
+ {id:"hip-abduction",en:"Hip Abduction",ar:"فتح الورك",img:"03_Hip_Abduction",x:90,
+  muscles:"عضلات المؤخرة الجانبية",how:["اجلسي وظهرك على المسند والوسائد من خارج الركب.","ادفعي رجلينك للخارج بهدوء.","وقفي لحظة عند أوسع نقطة مريحة.","رجعي ببطء بدون ما تخبط الأوزان."]},
+ {id:"hip-adduction",en:"Hip Adduction",ar:"ضم الأرجل",img:"04_Hip_Adduction",x:86,
+  muscles:"عضلات الفخذ الداخلية",how:["اجلسي والوسائد من داخل الركب، وابدئي بفتحة مريحة.","ضمي رجلينك بهدوء.","وقفي لحظة وأنتِ ضامة.","افتحي ببطء وتحكم."]},
+ {id:"seated-calf-raise",en:"Seated Calf Raise",ar:"رفع السمانة جالس",img:"05_Seated_Calf_Raise",x:82,
+  muscles:"عضلات السمانة",how:["حطي مقدمة قدمك على المنصة والوسادة فوق الفخذ قرب الركبة.","نزلي الكعب لين تحسين بتمدد مريح.","ارفعي الكعب لأعلى نقطة ووقفي لحظة.","نزلي ببطء."]}
 ];
-const WARM="احماء للعضلات العبي لين تحسي بحراره بعضلاتك لاتكثري عشان ماتجهدي نفسك طاقتك خليها للتمارين";
-const $=id=>document.getElementById(id);
-const h=(tag,props,...kids)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(props||{})){if(k==="style"&&typeof v==="object")Object.assign(n.style,v);else if(k in n&&k!=="list")n[k]=v;else n.setAttribute(k,v)}n.append(...kids.flat().filter(x=>x!==null&&x!==undefined&&x!==false));return n};
-const btn=(t,fn,cls="",disabled=false)=>h("button",{type:"button",textContent:t,onclick:fn,className:cls,disabled});
-const card=(...x)=>h("section",{className:"card"},...x);
-const p=(t,c="")=>h("p",{textContent:t,className:c});
-const input=(placeholder,value,type="text",attrs={})=>h("input",{placeholder,value,type,...attrs});
-const keySessions="ruby:sessions:v2",keyPlans="ruby:plans:v2";
-let sessions=[],plans=[],page="welcome",viewId=null,activePlan=null,activeSession=null,exIndex=0,restTick=null,audio=null,notice="";
-const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-const write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
-const saveSessions=()=>write(keySessions,sessions);
-const savePlans=()=>write(keyPlans,plans);
-const date=t=>new Date(t).toLocaleDateString("ar-SA-u-ca-gregory",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
-const time=t=>new Date(t).toLocaleTimeString("ar-SA",{hour:"2-digit",minute:"2-digit"});
-const mmss=n=>`${Math.floor(Math.max(0,n)/60)}:${String(Math.max(0,n)%60).padStart(2,"0")}`;
-const duration=(a,b)=>Math.max(0,Math.floor(((b||Date.now())-a)/1000));
-const fmt=n=>mmss(n);
-const current=()=>sessions.find(s=>s.id===activeSession&&!s.ended);
-function go(to){page=to;render();scrollTo(0,0)}
-function sound(){try{audio ||= new AudioContext();audio.resume()}catch{}}
-function beep(){navigator.vibrate?.([250,100,250]);if(audio){const o=audio.createOscillator();o.connect(audio.destination);o.frequency.value=880;o.start();o.stop(audio.currentTime+.35)}}
-function homeBtn(){return btn("⌂ Home",()=>go("home"),"home-button")}
-function newLegSession(){const s={id:crypto.randomUUID(),type:"legday",name:"Leg Day",started:Date.now(),ended:null,warm:{done:false,seconds:0},restEvents:[],exercises:EX.map(e=>({...e,sets:Array(3).fill(null),status:"open",note:""}))};sessions.push(s);activeSession=s.id;saveSessions();return s}
-function newCustomSession(plan){const s={id:crypto.randomUUID(),type:"custom",planId:plan.id,name:plan.name,started:Date.now(),ended:null,warm:{done:true,seconds:0},restEvents:[],exercises:plan.exercises.map(e=>({...e,sets:Array(e.sets).fill(null),status:"open",note:""}))};sessions.push(s);activeSession=s.id;saveSessions();return s}
-function getSession(id){return sessions.find(s=>s.id===id)}
-function completeCount(s){return s.exercises.filter(e=>e.status==="done").length}
-function allSets(s){return s.exercises.reduce((n,e)=>n+e.sets.filter(Boolean).length,0)}
-function totalReps(s){return s.exercises.reduce((n,e)=>n+e.sets.filter(Boolean).reduce((a,x)=>a+x.reps,0),0)}
-function restTotal(s){return (s.restEvents||[]).reduce((n,x)=>n+(x.actual||0),0)}
-function startRest(s,ex,j){const seconds=+(localStorage.getItem("ruby:rest-seconds")||90);const ev={exerciseId:ex.id,setIndex:j,started:Date.now(),ended:null,target:seconds,actual:0,skipped:false,pausedSeconds:0};s.restEvents.push(ev);s.activeRest={eventIndex:s.restEvents.length-1,remaining:seconds,deadline:Date.now()+seconds*1000,paused:false};saveSessions();sound()}
-function finishRest(s,skipped=false){if(!s?.activeRest)return;const r=s.activeRest,ev=s.restEvents[r.eventIndex];if(ev){ev.ended=Date.now();ev.actual=Math.max(0,Math.max(0,Math.floor((ev.ended-ev.started)/1000)-Math.floor(ev.pausedSeconds||0)));ev.skipped=skipped}delete s.activeRest;saveSessions()}
-function restRemaining(s){const r=s?.activeRest;if(!r)return 0;return r.paused?r.remaining:Math.max(0,Math.ceil((r.deadline-Date.now())/1000))}
-setInterval(()=>{const s=current();if(!s?.activeRest)return;const left=restRemaining(s);const el=$("rest-clock");if(el)el.textContent=fmt(left);if(left<=0){finishRest(s,false);beep();render()}},250);
-function pauseRest(){const s=current(),r=s?.activeRest;if(!r)return;r.remaining=restRemaining(s);r.paused=true;r.pausedAt=Date.now();saveSessions();render()}
-function resumeRest(){const s=current(),r=s?.activeRest;if(!r)return;if(r.pausedAt&&s.restEvents[r.eventIndex])s.restEvents[r.eventIndex].pausedSeconds+=(Date.now()-r.pausedAt)/1000;r.deadline=Date.now()+r.remaining*1000;r.paused=false;delete r.pausedAt;saveSessions();render()}
-function restCard(s){const r=s.activeRest;if(!r)return null;const ev=s.restEvents[r.eventIndex];return card(h("h3",{textContent:"وقت الراحة"}),h("div",{id:"rest-clock",className:"clock",textContent:fmt(restRemaining(s))}),p("الراحة المستهدفة: "+ev.target+" ثانية","mute"),h("div",{className:"row"},r.paused?btn("استكمال",resumeRest,"main"):btn("إيقاف مؤقت",pauseRest),btn("تخطي الراحة",()=>{finishRest(s,true);render()})))}
-function details(s){
- return s.exercises.map(e=>card(
-  h("h3",{textContent:e.en||e.name}),
-  p("الحالة: "+(e.status==="done"?"مكتمل":e.status==="skipped"?"متجاوز":"غير مكتمل"),"mute"),
-  h("ul",{},e.sets.map((x,i)=>{
-   const ev=(s.restEvents||[]).find(r=>r.exerciseId===e.id&&r.setIndex===i);
-   return h("li",{textContent:`الجولة ${i+1}: ${x?x.reps+" عدة × "+x.weight+" كجم":"لم تسجل"}${ev?" · الراحة بعدها "+fmt(ev.actual)+(ev.skipped?" (تم التخطي)":""):""}`});
-  })),
-  p("ملاحظة: "+(e.note||"—"))
- ));
+const WARM = "احماء للعضلات العبي لين تحسي بحراره بعضلاتك لاتكثري عشان ماتجهدي نفسك طاقتك خليها للتمارين";
+const url = s => "https://kardiodigital.com/en/exercises/" + s + "/";
+const cloud = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
+const db = cloud && window.supabase ? window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY) : null;
+
+let user = null, sessions = [], customActive = null, customRunId = null, page = "welcome", view = null, rest = null, warmEnd = null, audio = null, notice = "";
+const CUSTOM_SESSION_KEY = "ruby:activeCustomSession";
+const CUSTOM_HISTORY_KEY = "ruby:customHistory";
+function getCustomSession(){ try{return JSON.parse(localStorage.getItem(CUSTOM_SESSION_KEY)||"null");}catch{return null;} }
+function putCustomSession(v){ localStorage.setItem(CUSTOM_SESSION_KEY, JSON.stringify(v)); }
+function ensureCustomSession(){ let s=getCustomSession(); if(!s || s.ended){ s={id:"cs-"+Date.now(),started:Date.now(),ended:null,exercises:[]}; putCustomSession(s); } return s; }
+function saveCustomHistory(){ const s=getCustomSession(); if(!s)return false; if(!s.exercises.length){ alert("أضيفي تمرينًا واحدًا على الأقل قبل إنهاء الجلسة."); return false; }
+  s.ended=Date.now(); const hist=JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]"); hist.push(s); localStorage.setItem(CUSTOM_HISTORY_KEY,JSON.stringify(hist)); localStorage.removeItem(CUSTOM_SESSION_KEY); notice="تم إنهاء جلسة Custom وحفظها في السجل ✓"; go("history"); return true; }
+
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) k in n && k !== "list" ? n[k] = v : n.setAttribute(k, v);
+  n.append(...kids.flat().filter(k => k !== null && k !== false && k !== undefined));
+  return n;
 }
-function finishSession(s){if(!s)return;s.ended=Date.now();if(s.activeRest)finishRest(s,true);saveSessions();activeSession=s.id;go("summary")}
-function startCustomPlan(plan){if(!plan.exercises.length){alert("أضيفي تمرينًا واحدًا على الأقل قبل بدء الجلسة.");return}const s=newCustomSession(plan);exIndex=0;go("run")}
-function addHomeAndRender(items){if(!["welcome","home"].includes(page))items.unshift(homeBtn());$("app").className=page==="welcome"||page==="end"?"center":"";$("app").replaceChildren(...items.flat().filter(Boolean))}
-const pages={
-welcome:()=>[h("h1",{className:"in",textContent:"هلا بالمعضلة روبي 🌸"}),p("مستعدة نبدأ؟","in"),btn("شعضل يعني شعضل",()=>go("home"),"main big in2"),h("p",{className:"en in2",textContent:"Let's get stronger ♡"})],
-home:()=>{const unfinished=[...sessions].filter(s=>!s.ended).sort((a,b)=>b.started-a.started)[0];return [h("h1",{textContent:"روبي قوية"}),p("اختاري تمرينك اليوم"),unfinished?card(h("h2",{textContent:"لديك جلسة غير مكتملة"}),p(unfinished.name+" · "+date(unfinished.started)),btn("متابعة الجلسة",()=>{activeSession=unfinished.id;exIndex=Math.max(0,unfinished.exercises.findIndex(e=>e.status!=="done"));go(unfinished.type==="legday"&&!unfinished.warm.done?"warmup":"run")},"main")):null,card(h("h2",{textContent:"Leg Day"}),p("جدول التمارين الجاهز"),btn("ابدئي Leg Day",()=>{const s=newLegSession();go("warmup")},"main big")),card(h("h2",{textContent:"Custom"}),p("جداولك الخاصة"),btn("افتحي Custom",()=>go("plans"),"main big")),btn("سجل التمارين",()=>go("history"))]},
-warmup:()=>{const s=current();if(!s)return pages.home();return[h("h1",{textContent:"الإحماء · Bike"}),h("img",{src:"assets/00_Bike.png",className:"custom-photo",alt:"Bike"}),card(p(WARM),p("المدة: 5 دقائق")),btn("إنهاء الإحماء والانتقال للتمرين الأول",()=>{s.warm.done=true;saveSessions();exIndex=0;go("run")},"main"),btn("إنهاء الجلسة",()=>finishSession(s),"danger")]},
-plans:()=>[h("h1",{textContent:"Custom · جداولي"}),p("أنشئي جداول بأسماء مختلفة وأضيفي تمارينك بنفسك."),btn("+ إنشاء جدول جديد",()=>go("plan-new"),"main big"),...plans.map(pl=>card(h("h2",{textContent:pl.name}),p(pl.exercises.length+" تمارين"),btn("فتح الجدول",()=>{activePlan=pl.id;go("plan")},"main"),btn("بدء الجلسة",()=>startCustomPlan(pl)),btn("حذف الجدول",()=>{if(confirm("حذف الجدول؟")){plans=plans.filter(x=>x.id!==pl.id);savePlans();render()}},"danger"))),btn("رجوع",()=>go("home"))],
-"plan-new":()=>{const name=input("اسم الجدول");return[h("h1",{textContent:"إنشاء جدول"}),card(h("label",{},"اسم الجدول",name),btn("إنشاء",()=>{if(!name.value.trim())return alert("اكتبي اسم الجدول");const pl={id:crypto.randomUUID(),name:name.value.trim(),exercises:[]};plans.push(pl);savePlans();activePlan=pl.id;go("plan")},"main")),btn("رجوع",()=>go("plans"))]},
-plan:()=>{const pl=plans.find(x=>x.id===activePlan);if(!pl)return pages.plans();return[h("h1",{textContent:pl.name}),p("هذا الجدول فارغ حتى تضيفي تمارينك."),btn("+ إضافة تمرين",()=>go("plan-ex-new"),"main big"),...pl.exercises.map((e,i)=>card(h("h3",{textContent:(i+1)+". "+e.name}),e.image?h("img",{src:e.image,className:"custom-photo"}):p("لا توجد صورة"),p(`${e.sets} مجموعات · الهدف ${e.reps} عدة · ${e.weight} كجم`),btn("حذف التمرين",()=>{if(confirm("حذف التمرين من الجدول؟")){pl.exercises.splice(i,1);savePlans();render()}},"danger"))),btn("بدء الجلسة",()=>startCustomPlan(pl),"main",!pl.exercises.length),btn("رجوع للجداول",()=>go("plans"))]},
-"plan-ex-new":()=>{const name=input("اسم التمرين"),sets=input("",3,"number",{min:1}),reps=input("",10,"number",{min:0}),weight=input("",0,"number",{min:0,step:"any"}),photo=h("input",{type:"file",accept:"image/*",capture:"environment"}),preview=h("img",{className:"custom-photo",hidden:true});let image="";photo.onchange=()=>{const f=photo.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{image=rd.result;preview.src=image;preview.hidden=false};rd.readAsDataURL(f)};return[h("h1",{textContent:"إضافة تمرين"}),card(h("label",{},"اسم التمرين",name),h("label",{},"عدد المجموعات",sets),h("label",{},"التكرارات المستهدفة",reps),h("label",{},"الوزن الافتراضي (kg)",weight),h("label",{},"تصوير الجهاز أو اختيار صورة",photo),preview,btn("حفظ التمرين",()=>{if(!name.value.trim())return alert("اكتبي اسم التمرين");const pl=plans.find(x=>x.id===activePlan);pl.exercises.push({id:crypto.randomUUID(),name:name.value.trim(),en:name.value.trim(),sets:Math.max(1,+sets.value||1),reps:Math.max(0,+reps.value||0),weight:Math.max(0,+weight.value||0),image,muscles:"",how:[]});savePlans();go("plan")},"main")),btn("رجوع",()=>go("plan"))]},
-run:()=>{const s=current();if(!s)return pages.home();const ex=s.exercises[exIndex];if(!ex)return pages.summary();const done=ex.sets.filter(Boolean).length;const out=[p(`التمرين ${exIndex+1} من ${s.exercises.length}`,"mute"),h("h1",{textContent:ex.en||ex.name}),ex.image?h("img",{src:ex.image,className:"custom-photo"}):ex.img?h("img",{src:`assets/${ex.img}.png`,className:"custom-photo"}):p("لا توجد صورة لهذا التمرين"),p(ex.ar||""),...ex.sets.map((v,j)=>{ex.drafts ||= ex.sets.map((z)=>z||({reps:ex.reps??10,weight:ex.weight??0}));const x=v||ex.drafts[j];return card(h("h3",{textContent:`الجولة ${j+1} · ${j===2&&s.type==="legday"?"للفشل العضلي":`الهدف ${ex.reps??10} عدات`}`}),p("التكرارات"),h("div",{className:"counter"},btn("−",()=>{x.reps=Math.max(0,x.reps-1);saveSessions();render()}),h("strong",{textContent:x.reps}),btn("+",()=>{x.reps++;saveSessions();render()})),p("الوزن (kg)"),h("div",{className:"counter"},btn("−",()=>{x.weight=Math.max(0,x.weight-5);saveSessions();render()}),h("input",{type:"number",step:"any",value:x.weight,onchange:ev=>{x.weight=Math.max(0,+ev.target.value||0);saveSessions()}}),btn("+",()=>{x.weight+=5;saveSessions();render()})),v?p("تم تسجيل الجولة ✓","alert"):btn("تسجيل الجولة وبدء الراحة",()=>{ex.sets[j]={reps:x.reps,weight:x.weight,recordedAt:Date.now()};saveSessions();if(j<ex.sets.length-1)startRest(s,ex,j);render()},"main",!!s.activeRest))})];if(s.activeRest)out.push(restCard(s));out.push(card(h("label",{},"ملاحظاتي",h("textarea",{rows:2,value:ex.note||"",onchange:ev=>{ex.note=ev.target.value;saveSessions()}}))));out.push(btn("إكمال التمرين والانتقال للي بعده",()=>{if(ex.sets.some(x=>!x)){if(!confirm("بعض الجولات غير مسجلة. الانتقال للتمرين التالي؟"))return}ex.status="done";saveSessions();if(exIndex<s.exercises.length-1){exIndex++;go("run")}else go("summary")},"main"));out.push(btn("إنهاء التمرين وحفظ الجلسة",()=>finishSession(s),"main big"));if(exIndex>0)out.push(btn("التمرين السابق",()=>{exIndex--;render()}));return out},
-summary:()=>{const s=getSession(activeSession);if(!s)return pages.history();return[h("h1",{textContent:"ملخص الجلسة"}),card(p("الجدول: "+s.name),p("التاريخ: "+date(s.started)),p("التمارين المكتملة: "+completeCount(s)+" من "+s.exercises.length),p("إجمالي الجولات: "+allSets(s)),p("إجمالي التكرارات: "+totalReps(s)),p("إجمالي وقت الراحة: "+fmt(restTotal(s))),p("مدة الجلسة: "+fmt(duration(s.started,s.ended||Date.now())))),...details(s),btn("إنهاء وحفظ في السجل",()=>{if(!s.ended)s.ended=Date.now();saveSessions();go("history")},"main big"),btn("العودة للتمرين",()=>{activeSession=s.id;exIndex=Math.max(0,s.exercises.findIndex(e=>e.status!=="done"));go("run")})]},
-history:()=>{const rows=sessions.length?[...sessions].sort((a,b)=>b.started-a.started).map(s=>card(h("h3",{textContent:s.name+" · "+date(s.started)}),p((s.ended?"مكتملة":"غير مكتملة")+" · "+time(s.started)),p("الراحة: "+fmt(restTotal(s))+" · المدة: "+fmt(duration(s.started,s.ended||Date.now()))),btn("فتح التفاصيل",()=>{viewId=s.id;go("detail")},"main"))):[p("ما فيه جلسات للحين.")];return [h("h1",{textContent:"Workout History – سجل التمارين"}),...rows,btn("الصفحة الرئيسية",()=>go("home"),"main")]},
-detail:()=>{const s=getSession(viewId);if(!s)return pages.history();return[h("h1",{textContent:s.name}),p(date(s.started)),p("الحالة: "+(s.ended?"مكتملة":"غير مكتملة")),p("إجمالي الراحة: "+fmt(restTotal(s))),p("مدة الجلسة: "+fmt(duration(s.started,s.ended||Date.now()))),...details(s),btn("تعديل الجلسة",()=>go("edit-session"),"main"),btn("رجوع للسجل",()=>go("history"))]},
-"edit-session":()=>{const s=getSession(viewId);if(!s)return pages.history();return[h("h1",{textContent:"تعديل الجلسة"}),p("اختاري تمرينًا لحذفه من هذه الجلسة فقط."),...s.exercises.map((e,i)=>card(h("h3",{textContent:e.en||e.name}),btn("حذف هذا التمرين",()=>{if(confirm("حذف التمرين من الجلسة؟")){s.exercises.splice(i,1);saveSessions();go("detail")}},"danger"))),btn("حذف الجلسة بالكامل",()=>{if(confirm("سيتم حذف الجلسة نهائيًا. هل أنتِ متأكدة؟")){sessions=sessions.filter(x=>x.id!==s.id);saveSessions();go("history")}},"danger"),btn("رجوع",()=>go("detail"))]},
-end:()=>[h("h1",{textContent:"هلا بالمعضلة روبي 🌸"}),p("خلصتي تمرينك!"),btn("سجل التمارين",()=>go("history"),"main"),btn("Home",()=>go("home"))]
+const btn = (text, onclick, cls = "", disabled = false) => h("button", {type:"button", textContent:text, onclick, className:cls, disabled});
+const card = (...k) => h("section", {className:"card"}, ...k);
+const p = (t, c = "") => h("p", {textContent:t, className:c});
+
+/* ---------- الحفظ: نسخة على الجهاز فوراً، ثم Supabase ---------- */
+const key = () => "legday:" + (user ? user.id : "trial");
+const readLocal = () => { try { return JSON.parse(localStorage.getItem(key())) || []; } catch { return []; } };
+function writeLocal() { try { localStorage.setItem(key(), JSON.stringify(sessions)); } catch { $("status").textContent = "تعذر الحفظ على الجهاز"; } }
+let syncing = false;
+async function sync() {
+  if (!db || !user) { $("status").textContent = cloud ? "" : "وضع التجربة: الحفظ على هذا الجهاز فقط"; return; }
+  if (syncing) return;
+  syncing = true;
+  try {
+    let s;
+    while ((s = sessions.find(x => x.dirty))) {
+      const stamp = s.updated, {dirty, ...data} = s;
+      $("status").textContent = "جاري الحفظ…";
+      const {error} = await db.from("sessions").upsert({id:s.id, user_id:user.id, data, updated_at:new Date(stamp).toISOString()});
+      if (error) throw error;
+      if (s.updated === stamp) s.dirty = false;
+      writeLocal();
+    }
+    $("status").textContent = "محفوظ ✓";
+  } catch {
+    $("status").textContent = "ما انحفظ في السحابة، محفوظ على جهازك وبنعيد المحاولة";
+  } finally { syncing = false; }
+}
+setInterval(sync, 8000); addEventListener("online", sync);
+function save(s) { s.updated = Date.now(); s.dirty = true; writeLocal(); sync(); }
+async function load() {
+  sessions = readLocal();
+  if (db && user) {
+    const {data, error} = await db.from("sessions").select("data");
+    if (error) notice = "ما قدرنا نجيب السجل من السحابة. تأكدي من الاتصال وأعيدي فتح الموقع.";
+    else for (const {data:r} of data) {
+      const i = sessions.findIndex(x => x.id === r.id);
+      if (i < 0) sessions.push({...r, dirty:false});
+      else if (r.updated > sessions[i].updated) sessions[i] = {...r, dirty:false};
+    }
+  }
+  sessions.sort((a, b) => a.started - b.started);
+  writeLocal(); sync();
+}
+
+/* ---------- الجلسة ---------- */
+const current = () => [...sessions].reverse().find(s => !s.ended);
+function newSession() {
+  const s = {id:crypto.randomUUID(), started:Date.now(), ended:null, last:"warmup", warm:{left:300, done:false},
+    ex:Object.fromEntries(EX.map(e => [e.id, {sets:[null,null,null], status:"open", note:""}]))};
+  sessions.push(s); save(s); return s;
+}
+const setsDone = s => EX.reduce((n, e) => n + s.ex[e.id].sets.filter(Boolean).length, 0);
+const exDone = s => EX.filter(e => s.ex[e.id].status === "done").length;
+const date = t => new Date(t).toLocaleDateString("ar-SA-u-ca-gregory", {weekday:"long", year:"numeric", month:"long", day:"numeric"});
+const setText = x => x ? x.reps + " عدة" + (x.weight === null ? "" : " × " + x.weight + " كجم") : "—";
+const previous = (s, id) => [...sessions].reverse().find(o => o.started < s.started && o.ex[id].sets.some(Boolean));
+const state = s => exDone(s) === EX.length && s.ended ? "مكتملة" : "غير مكتملة";
+
+function go(to) {
+  stopWarm(); rest = null; page = to;
+  const s = current();
+  if (s && (to === "warmup" || to === "summary" || to.startsWith("ex:")) && s.last !== to) { s.last = to; save(s); }
+  render(); scrollTo(0, 0);
+}
+
+/* ---------- المؤقتات ---------- */
+function unlockSound() { try { audio ||= new AudioContext(); audio.resume(); } catch {} }
+function beep() {
+  navigator.vibrate?.([300,150,300]);
+  if (!audio) return;
+  const o = audio.createOscillator(); o.frequency.value = 880; o.connect(audio.destination); o.start(); o.stop(audio.currentTime + .6);
+}
+const mmss = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const secsTo = t => Math.max(0, Math.ceil((t - Date.now()) / 1000));
+function stopWarm() {
+  const s = current();
+  if (warmEnd && s) { s.warm.left = secsTo(warmEnd); warmEnd = null; save(s); }
+}
+setInterval(() => {
+  const s = current();
+  if (warmEnd && s) {
+    const left = secsTo(warmEnd);
+    if ($("warm")) $("warm").textContent = mmss(left);
+    if (left !== s.warm.left) { s.warm.left = left; save(s); }
+    if (!left) { warmEnd = null; beep(); render(); }
+  }
+  if (rest?.end) {
+    rest.left = secsTo(rest.end);
+    if ($("rest")) $("rest").textContent = mmss(rest.left);
+    if (!rest.left) { rest.end = null; rest.over = true; beep(); render(); }
+  }
+}, 250);
+addEventListener("pagehide", stopWarm);
+const restSecs = () => { try { return +localStorage.getItem("legday:rest") || 90; } catch { return 90; } };
+function startRest() { const n = restSecs(); rest = {left:n, end:Date.now() + n * 1000, over:false}; }
+function restBox() {
+  const input = h("input", {id:"restlen", type:"number", min:10, max:600, value:restSecs(), inputMode:"numeric",
+    onchange:e => { const n = Math.min(600, Math.max(10, +e.target.value || 90)); try { localStorage.setItem("legday:rest", n); } catch {} startRest(); render(); }});
+  return card(h("h3", {textContent:"الراحة"}),
+    rest.over ? p("خلصت الراحة، يلا الجولة الجاية", "alert") : null,
+    h("div", {id:"rest", className:"clock", textContent:mmss(rest.left)}),
+    h("label", {}, "مدة الراحة بالثواني", input),
+    h("div", {className:"row"},
+      rest.end ? btn("إيقاف مؤقت", () => { rest.left = secsTo(rest.end); rest.end = null; render(); })
+               : btn("بدء", () => { unlockSound(); if (!rest.left) return startRest(), render(); rest.end = Date.now() + rest.left * 1000; render(); }, "main"),
+      btn("تخطي الراحة", () => { rest = null; render(); })));
+}
+
+/* ---------- الصفحات ---------- */
+function picture(name, link, x, label) {
+  return h("div", {className:"pic", dir:"ltr"},
+    h("img", {src:"assets/" + name + ".png", alt:label, width:496, height:496}),
+    h("a", {className:"play", href:url(link), target:"_blank", rel:"noopener", style:"left:" + x + "%", "aria-label":"شاهدي شرح " + label}));
+}
+const pages = {
+  welcome: () => [
+    h("h1", {className:"in", textContent:"هلا بالمعضلة روبي 🌸"}), p("مستعدة نبدأ؟", "in"),
+    btn("شعضل يعني شعضل", () => { unlockSound(); go(cloud && !user ? "login" : "home"); }, "main big in2"),
+    h("p", {className:"en in2", textContent:"Let's get stronger ♡"})],
+
+  home: () => [
+    h("h1", {textContent:"روبي قوية"}),
+    p("اختاري تمرينك اليوم"),
+    card(h("h2", {textContent:"Leg Day"}), p("جدول التمارين الجاهز"), btn("ابدئي Leg Day", () => go("day"), "main big")),
+    card(h("h2", {textContent:"Custom"}), p("أنشئي تمارينك بنفسك"), btn("افتحي Custom", () => go("custom"), "main big")),
+    btn("سجل التمارين", () => go("history"))
+  ],
+  custom: () => {
+    const items = JSON.parse(localStorage.getItem("ruby:custom") || "[]");
+    const active=getCustomSession();
+    return [h("h1", {textContent:"Custom"}), p("أنشئي جدولك واملئيه بالتمارين على راحتك"),
+      active && active.exercises.length ? card(h("h3",{textContent:"جلسة قيد التنفيذ"}),p("تم حفظ "+active.exercises.length+" تمرينًا"),btn("متابعة الجلسة",()=>go("custom-new"),"main"),btn("إنهاء الجلسة بالكامل",saveCustomHistory,"danger")) : null,
+      btn("إنشاء / متابعة جلسة Custom +", () => {ensureCustomSession();go("custom-new");}, "main big"),
+      items.length ? card(h("h3",{textContent:"تماريني المحفوظة"}),p("يمكنك إعادة استخدام أي تمرين محفوظ"),...items.map(e=>{return card(h("h3",{textContent:e.name}),e.image?h("img",{src:e.image,className:"custom-photo",alt:e.name}):p("لا توجد صورة بعد"),p("المجموعات: "+e.sets+" · الهدف: "+e.reps+" · الوزن: "+(e.weight||0)+" kg"),btn("إضافة إلى الجلسة",()=>{const ss=ensureCustomSession();ss.exercises.push({...e,runId:"run-"+Date.now()+Math.random(),logs:[],status:"saved"});putCustomSession(ss);notice="تمت إضافة التمرين إلى الجلسة ✓";go("custom-new");},"main"),btn("حذف من تماريني",()=>{if(confirm("حذف هذا القالب من تماريني المحفوظة؟")){localStorage.setItem("ruby:custom",JSON.stringify(items.filter(x=>x.id!==e.id)));render();}}));})) : p("لا توجد قوالب محفوظة حتى الآن."),
+      btn("سجل التمارين",()=>go("history"))];
+  },
+  "custom-new": () => {
+    const session=ensureCustomSession();
+    const name=h("input",{id:"cname",placeholder:"مثلاً: Hip Thrust",required:true,autocomplete:"off"});
+    const sets=h("input",{id:"csets",type:"number",min:1,max:30,value:3,inputMode:"numeric"});
+    const reps=h("input",{id:"creps",type:"number",min:0,value:10,inputMode:"numeric"});
+    const weight=h("input",{id:"cweight",type:"number",min:0,step:"any",value:20,inputMode:"decimal"});
+    const photo=h("input",{id:"cphoto",type:"file",accept:"image/*",capture:"environment",hidden:true});
+    const preview=h("img",{id:"cpreview",className:"custom-photo",hidden:true,alt:"صورة التمرين"});
+    let image="";
+    const photoPanel=card(h("div",{className:"photo-placeholder"},h("span",{className:"photo-icon",textContent:"◎"}),h("strong",{textContent:"صورة جهاز التمرين"}),p("صوّري الجهاز أو اختاري صورة من المعرض","mute"),h("div",{className:"row"},btn("تصوير الجهاز",()=>{photo.setAttribute("capture","environment");photo.click();},"main"),btn("اختيار صورة",()=>{photo.removeAttribute("capture");photo.click();}))),preview);
+    photo.onchange=()=>{const f=photo.files&&photo.files[0];if(!f)return; if(!f.type.startsWith("image/")){alert("اختاري ملف صورة صالحًا.");return;} const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas"),scale=Math.min(1,1000/Math.max(im.width,im.height));c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);c.getContext("2d").drawImage(im,0,0,c.width,c.height);image=c.toDataURL("image/jpeg",.78);preview.src=image;preview.hidden=false;};im.src=r.result;};r.readAsDataURL(f);};
+    const stepper=(label,input,step,min)=>card(h("label",{},label,input),h("div",{className:"row"},btn("−",()=>{input.value=Math.max(min,(+input.value||0)-step);}),btn("+",()=>{input.value=(+input.value||0)+step;})));
+    function createExercise(mode){
+      const exerciseName=name.value.trim(); if(!exerciseName){name.setCustomValidity("اكتبي اسم التمرين أولاً");name.reportValidity();name.focus();return;}
+      name.setCustomValidity("");
+      try{
+        const ex={id:(crypto.randomUUID?crypto.randomUUID():"custom-"+Date.now()),name:exerciseName,sets:Math.max(1,Math.min(30,+sets.value||1)),reps:Math.max(0,+reps.value||0),weight:Math.max(0,+weight.value||0),image};
+        const templates=JSON.parse(localStorage.getItem("ruby:custom")||"[]");templates.push(ex);localStorage.setItem("ruby:custom",JSON.stringify(templates));
+        const ss=ensureCustomSession();const instance={...ex,runId:"run-"+Date.now()+"-"+Math.random().toString(16).slice(2),logs:[],status:"saved",addedAt:Date.now()};ss.exercises.push(instance);putCustomSession(ss);
+        notice="تم حفظ التمرين في الجلسة ✓";
+        if(mode==="play"){customRunId=instance.runId;go("custom-run");}
+        else {go("custom-new");}
+      }catch(err){console.error(err);alert(err.name==="QuotaExceededError"?"مساحة الصور ممتلئة. اختاري صورة أصغر.":"تعذر حفظ التمرين. حاولي مرة أخرى.");}
+    }
+    const actionRow=h("div",{className:"action-stack"},btn("حفظ التمرين",()=>createExercise("save"),"main"),btn("العب التمرين",()=>createExercise("play"),"play-action"),btn("إنهاء الجلسة بالكامل",saveCustomHistory,"end-action"));
+    return [h("div",{className:"custom-header"},h("h1",{textContent:"تمرين جديد"}),p("جلسة Custom · أضيفي التمارين بالترتيب")),photoPanel,
+      card(h("label",{},"اسم التمرين",name),stepper("عدد المجموعات",sets,1,1),stepper("التكرارات المستهدفة",reps,1,0),
+        h("label",{},"الوزن الافتراضي لكل مجموعة (kg)",weight),h("div",{className:"weight-quick"},...[10,15,20,25,30,35,40].map(n=>btn(n+" kg",()=>{weight.value=n;},+weight.value===n?"selected":""))),p("كل ضغطة على + أو − تغيّر القيمة، ويمكن تعديل الرقم يدويًا.","mute")),
+      session.exercises.length?card(h("h3",{textContent:"تمارين الجلسة حتى الآن"}),...session.exercises.map((e,i)=>p((i+1)+". "+e.name+" · "+e.sets+" جولات · "+e.status))):null,
+      actionRow,btn("رجوع إلى Custom",()=>go("custom"))];
+  },
+  "custom-run": () => {
+    const ss=getCustomSession(); const e=ss&&ss.exercises.find(x=>x.runId===customRunId);
+    if(!e){return [h("h1",{textContent:"لم يتم العثور على التمرين"}),btn("العودة",()=>go("custom-new"),"main")];}
+    const vals=e.logs;while(vals.length<e.sets)vals.push({reps:e.reps,weight:e.weight||0,restSeconds:0});
+    const saveRun=()=>{e.logs=vals;e.status=vals.every(Boolean)?"done":"in-progress";putCustomSession(ss);};
+    const setCards=vals.map((v,i)=>card(h("h3",{textContent:"الجولة "+(i+1)+" · الهدف "+e.reps+" عدات"}),p("التكرارات"),h("div",{className:"counter"},btn("−",()=>{v.reps=Math.max(0,v.reps-1);saveRun();render();}),h("strong",{textContent:v.reps}),btn("+",()=>{v.reps++;saveRun();render();})),p("الوزن (kg)"),h("div",{className:"counter"},btn("−",()=>{v.weight=Math.max(0,v.weight-5);saveRun();render();}),h("input",{type:"number",step:"any",value:v.weight,onchange:ev=>{v.weight=Math.max(0,+ev.target.value||0);saveRun();}}),btn("+",()=>{v.weight+=5;saveRun();render();})),btn("حفظ الجولة",()=>{v.completedAt=Date.now();v.completed=true;saveRun();if(i<vals.length-1){v.restSeconds=restSecs();startRest();render();}else{render();}},"main",!!v.completed),v.completed?p("تم تسجيل الجولة ✓","alert"):null));
+    return [h("h1",{textContent:e.name}),e.image?h("img",{src:e.image,className:"custom-photo",alt:e.name}):p("لا توجد صورة لهذا التمرين"),...setCards,rest?restBox():null,
+      btn("إكمال التمرين والعودة لإضافة تمرين",()=>{e.status="done";e.completedAt=Date.now();putCustomSession(ss);rest=null;customRunId=null;notice="اكتمل التمرين ✓ أضيفي التمرين التالي";go("custom-new");},"main"),btn("العودة لإضافة تمرين لاحقًا",()=>{putCustomSession(ss);rest=null;customRunId=null;go("custom-new");})];
+  },
+  login: () => {
+    const email = h("input", {id:"email", type:"email", required:true, autocomplete:"email", dir:"ltr"});
+    const pass = h("input", {id:"pass", type:"password", required:true, minLength:6, autocomplete:"current-password", dir:"ltr"});
+    const msg = p(db ? "" : "تعذر تحميل خدمة الدخول. تأكدي من الإنترنت وحدثي الصفحة.");
+    const auth = async signup => {
+      if (!db || !email.reportValidity() || !pass.reportValidity()) return;
+      msg.textContent = "لحظة…";
+      const creds = {email:email.value, password:pass.value};
+      const {data, error} = signup ? await db.auth.signUp(creds) : await db.auth.signInWithPassword(creds);
+      if (error) msg.textContent = "ما تم: " + error.message;
+      else if (!data.session) msg.textContent = "أرسلنا رسالة تأكيد لإيميلك. أكديه ثم سجلي دخول.";
+      else { user = data.session.user; await load(); go("home"); }
+    };
+    return [h("h1", {textContent:"تسجيل الدخول"}), p("عشان ينحفظ تقدمك"),
+      h("form", {className:"card", onsubmit:e => { e.preventDefault(); auth(false); }},
+        h("label", {}, "الإيميل", email), h("label", {}, "كلمة المرور (6 أحرف أو أكثر)", pass),
+        h("button", {type:"submit", className:"main", textContent:"دخول"}), btn("حساب جديد", () => auth(true)), msg)];
+  },
+  day: () => {
+    const s = current(), pct = s ? Math.round(setsDone(s) / 15 * 100) : 0;
+    return [h("h1", {className:"en", textContent:"Leg Day"}),
+      notice ? p(notice, "alert") : null,
+      card(p("Leg Day · عدد التمارين: 5 · الإحماء: 5 دقائق"), p("نسبة الإنجاز: " + pct + "%"), h("progress", {max:100, value:pct})),
+      card(h("ul", {}, h("li", {textContent:"Bike – إحماء" + (s?.warm.done ? " ✓" : "")}),
+        EX.map(e => h("li", {textContent:e.en + " – " + e.ar.split(" – ")[0] + (s?.ex[e.id].status === "done" ? " ✓" : s?.ex[e.id].status === "skipped" ? " (متجاوز)" : "")})))),
+      btn(s ? "متابعة التمرين" : "بدء التمرين", () => { unlockSound(); const t = current() || newSession(); go(t.last); }, "main big"),
+      btn("Workout History – سجل التمارين", () => go("history")),
+      user ? btn("تسجيل خروج", async () => { await sync(); await db.auth.signOut(); user = null; sessions = []; $("status").textContent = ""; go("welcome"); }) : null];
+  },
+  warmup: () => {
+    const s = current(); if (!s) return pages.day();
+    return [h("h1", {textContent:"الإحماء · Bike"}), picture("00_Bike", "bike", 90, "Bike"), p("المدة: 5 دقائق"), card(p(WARM)),
+      card(h("div", {id:"warm", className:"clock", textContent:mmss(s.warm.left)}),
+        !s.warm.left ? p("خلص الإحماء", "alert") : null,
+        h("div", {className:"row"},
+          btn("بدء المؤقت", () => { unlockSound(); warmEnd = Date.now() + (s.warm.left || 300) * 1000; render(); }, "main", !!warmEnd),
+          btn("إيقاف مؤقت", () => { stopWarm(); render(); }, "", !warmEnd))),
+      btn("إنهاء الإحماء والانتقال للتمرين الأول", () => { stopWarm(); s.warm.done = true; save(s); go("ex:0"); }, "main"),
+      btn("الرجوع لصفحة اليوم", () => go("day"))];
+  },
+  exercise: i => {
+    const s = current(); if (!s) return pages.day();
+    const e = EX[i], d = s.ex[e.id], prev = previous(s, e.id), all = d.sets.every(Boolean);
+    const next = () => go(i < 4 ? "ex:" + (i + 1) : "summary");
+    const setCard = (x, j) => {
+      const locked = j > 0 && !d.sets[j - 1];
+      const draft = d.draft ||= {};
+      const repsVal = x ? x.reps : (draft["r"+j] ?? 10);
+      const weightVal = x ? (x.weight ?? 0) : (draft["w"+j] ?? 0);
+      const update = (field,val) => {
+        if(x){ x[field]=val; } else { draft[field==="reps"?"r"+j:"w"+j]=val; }
+        save(s);
+      };
+      const counter = (label,value,step,min,field,manualStep) => card(
+        h("h3",{textContent:label}),
+        h("div",{className:"counter"},
+          btn("−",()=>{update(field,Math.max(min,value-step));render();},"",locked),
+          h("strong",{textContent:value}),
+          btn("+",()=>{update(field,value+step);render();},"",locked)),
+        h("label",{},"تعديل يدوي",h("input",{type:"number",min,step:manualStep,value,onchange:ev=>{update(field,Math.max(min,+ev.target.value||0));render();},disabled:locked}))
+      );
+      return h("section",{className:"card"+(x?" done":"")},
+        h("h3",{textContent:"الجولة "+(j+1)+(j<2?" · الهدف 10 عدات":" · للفشل العضلي")+(x?" ✓":"")}),
+        counter("التكرارات",repsVal,1,0,"reps",1),
+        counter("الوزن (kg)",weightVal,5,0,"weight","any"),
+        !x ? btn("تسجيل الجولة",()=>{d.sets[j]={reps:repsVal,weight:weightVal};save(s);startRest();render();},"main",locked) :
+          btn("حفظ التعديل",()=>{save(s);render();},"main",locked)
+      );
+    };
+    const skipBox = h("div", {className:"card", hidden:true}, p("متأكدة تبين تتجاوزين التمرين؟ بينحسب متجاوز مو مكتمل."),
+      h("div", {className:"row"}, btn("إيه، تجاوزي", () => { d.status = "skipped"; save(s); next(); }, "main"), btn("لا", () => skipBox.hidden = true)));
+    const note = h("textarea", {id:"note", rows:2, value:d.note, oninput:ev => { d.note = ev.target.value; save(s); }});
+    return [p("التمرين 0" + (i + 1) + " من 05", "mute"), h("h1", {className:"en", textContent:e.en}), p(e.ar),
+      h("progress", {max:15, value:setsDone(s), "aria-label":"التقدم"}),
+      picture(e.img, e.id, e.x, e.en),
+      card(h("h3", {textContent:"العضلات المستهدفة"}), p(e.muscles), h("h3", {textContent:"طريقة الأداء"}), h("ul", {}, e.how.map(t => h("li", {textContent:t})))),
+      card(h("h3", {textContent:"تعليق التمرين"}), p(C.COMMENTS[e.id] || "—")),
+      prev ? card(h("h3", {textContent:"آخر مرة · " + date(prev.started)}), h("ul", {}, prev.ex[e.id].sets.map((x, j) => h("li", {textContent:"الجولة " + (j + 1) + ": " + setText(x)})))) : null,
+      d.sets.map(setCard),
+      rest ? restBox() : null,
+      card(h("label", {}, "ملاحظاتي", note)),
+      d.status === "done" ? p("التمرين مكتمل ✓", "alert") : btn("إكمال التمرين", () => { d.status = "done"; save(s); next(); }, "main", !all),
+      h("div", {className:"row"},
+        btn(i ? "التمرين السابق" : "الرجوع للإحماء", () => go(i ? "ex:" + (i - 1) : "warmup")),
+        btn(i < 4 ? "التمرين التالي" : "ملخص اليوم", next, "", d.status === "open")),
+      d.status === "done" ? null : btn("تجاوز التمرين", () => { skipBox.hidden = false; skipBox.scrollIntoView({block:"nearest"}); }),
+      skipBox, btn("Leg Day", () => go("day"))];
+  },
+  summary: () => {
+    const s = current(); if (!s) return pages.day();
+    const open = EX.findIndex(e => s.ex[e.id].status === "open");
+    if (open >= 0) return [h("h1", {textContent:"باقي تمارين"}), p("كملي أو تجاوزي " + EX[open].en + " عشان يطلع الملخص."), btn("روحي للتمرين", () => go("ex:" + open), "main")];
+    const sets = EX.flatMap(e => s.ex[e.id].sets.filter(Boolean));
+    return [h("h1", {textContent:"ملخص اليوم"}),
+      card(p("التاريخ: " + date(s.started)), p("التمارين المكتملة: " + exDone(s) + " من 5"), p("مجموع الجولات: " + sets.length),
+        p("مجموع العدات الفعلية: " + sets.reduce((n, x) => n + x.reps, 0)), p("مدة التدريب تقريباً: " + Math.max(1, Math.round((Date.now() - s.started) / 60000)) + " دقيقة")),
+      details(s, false),
+      btn("إنهاء اليوم", () => { s.ended = Date.now(); s.last = "end"; save(s); go("end"); }, "main big"),
+      btn("الرجوع للتمرين الأخير", () => go("ex:4"))];
+  },
+  end: () => [
+    ["الحين استرخي", "وفكي شعرك", "وخشي بخار وساونا", "أو العكس، انتي أدرى", "وجاكوزي حار", "واختميها بجاكوزي بارد (اختياري)", "عشان الاستشفاء العضلي"].map(t => p(t)),
+    h("h2", {textContent:"ومبروك صرتي ما تعرفي تنزلي من الدرج"}),
+    p("الجاكوزي البارد مو شرط للاستشفاء.", "mute"),
+    btn("سجل التمارين", () => go("history")), btn("Leg Day", () => go("day"))],
+  history: () => { const ch=(()=>{try{return JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]");}catch{return [];}})(); return [h("h1", {textContent:"Workout History – سجل التمارين"}),
+    sessions.length ? [...sessions].reverse().map(s => card(h("h3", {textContent:date(s.started)}),p("Leg Day · "+state(s)+" · "+new Date(s.started).toLocaleTimeString("ar-SA", {hour:"numeric", minute:"2-digit"})),btn("فتح التفاصيل", () => { view = s.id; go("detail"); }))) : null,
+    ch.length ? [...ch].reverse().map(s=>card(h("h3",{textContent:new Date(s.started).toLocaleDateString("ar-SA")}),p("Custom · "+s.exercises.length+" تمرين · "+(s.ended?"مكتملة":"غير مكتملة")),...s.exercises.map(e=>p(e.name+" · "+(e.logs||[]).filter(x=>x.completed).length+" جولات مسجلة")))) : null,
+    (!sessions.length&&!ch.length)?p("ما فيه جلسات للحين."):null,btn("صفحة اليوم", () => go("day"), "main"),btn("Custom",()=>go("custom"))]; },
+  detail: () => {
+    const s = sessions.find(x => x.id === view); if (!s) return pages.history();
+    return [h("h1", {textContent:date(s.started)}), p("الحالة: " + state(s) + " · الإحماء: " + (s.warm.done ? "تم" : "ما تم")), details(s, true), btn("رجوع للسجل", () => go("history"), "main")];
+  }
 };
-function render(){let items=pages[page]?pages[page]():pages.home();addHomeAndRender(items)}
-sessions=read(keySessions,[]);plans=read(keyPlans,[]);activeSession=([...sessions].filter(s=>!s.ended).sort((a,b)=>b.started-a.started)[0]||{}).id||null;render();
+function details(s, compare) {
+  return EX.map(e => {
+    const d = s.ex[e.id], prev = compare && previous(s, e.id);
+    return card(h("h3", {className:"en", textContent:e.en}),
+      p({done:"مكتمل", skipped:"متجاوز", open:"غير مكتمل"}[d.status], "mute"),
+      h("ul", {}, d.sets.map((x, j) => h("li", {textContent:"الجولة " + (j + 1) + ": " + setText(x) + (prev ? " (السابقة: " + setText(prev.ex[e.id].sets[j]) + ")" : "")}))),
+      d.note ? p("ملاحظة: " + d.note) : null);
+  });
+}
+function render() {
+  const app = $("app");
+  app.className = page === "welcome" || page === "end" ? "center" : "";
+  const out = page.startsWith("ex:") ? pages.exercise(+page.slice(3)) : pages[page]();
+  if (!["welcome","home"].includes(page)) out.unshift(btn("⌂ Home", () => go("home"), "home-button"));
+  app.replaceChildren(...out.flat().filter(Boolean));
+}
+(async () => {
+  render();
+  if (!db) { await load(); return; }
+  const {data} = await db.auth.getSession();
+  if (data.session) { user = data.session.user; await load(); if (page !== "welcome") render(); }
+})();
