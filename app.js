@@ -344,7 +344,7 @@ const pages = {
   history: () => { const ch=(()=>{try{return JSON.parse(localStorage.getItem(CUSTOM_HISTORY_KEY)||"[]");}catch{return [];}})(); return [h("h1", {textContent:"Workout History – سجل التمارين"}),
     sessions.length ? [...sessions].reverse().map(s => card(h("h3", {textContent:date(s.started)}),p("Leg Day · "+state(s)+" · "+new Date(s.started).toLocaleTimeString("ar-SA", {hour:"numeric", minute:"2-digit"})),btn("فتح التفاصيل", () => { view = s.id; go("detail"); }),btn("حذف السجل",()=>deleteLegSession(s.id),"danger"))) : null,
     ch.length ? [...ch].reverse().map(s=>{const all=(s.exercises||[]).flatMap(e=>e.logs||[]);const restTotal=all.reduce((n,x)=>n+(+x.restSeconds||0),0);const duration=s.ended?Math.max(0,Math.round((s.ended-s.started)/60000)):0;return card(h("h3",{textContent:new Date(s.started).toLocaleDateString("ar-SA")}),p("Custom · "+s.exercises.length+" تمرين · "+(s.ended?"مكتملة":"غير مكتملة")),p("مدة الجلسة: "+(s.ended?duration+" دقيقة":"قيد التنفيذ")+" · إجمالي الراحة: "+Math.floor(restTotal/60)+":"+String(restTotal%60).padStart(2,"0")),...s.exercises.map(e=>p(e.name+" · "+(e.logs||[]).filter(x=>x.completed).length+" جولات مسجلة")),btn("فتح التفاصيل",()=>{view="custom:"+s.id;go("detail");}),btn("حذف السجل",()=>deleteCustomSession(s.id),"danger"));}) : null,
-    (!sessions.length&&!ch.length)?p("ما فيه جلسات للحين."):null,btn("صفحة اليوم", () => go("day"), "main"),btn("Custom",()=>go("custom"))]; },
+    (!sessions.length&&!ch.length)?p("ما فيه جلسات للحين."):null,btn("ارجعي للصفحة الرئيسية", () => go("home"), "main big")]; },
   detail: () => {
     if (typeof view === "string" && view.startsWith("custom:")) {
       const id=view.slice(7);
