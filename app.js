@@ -56,7 +56,7 @@ const readLocal = () => { try { return JSON.parse(localStorage.getItem(key())) |
 function writeLocal() { try { localStorage.setItem(key(), JSON.stringify(sessions)); } catch { $("status").textContent = "تعذر الحفظ على الجهاز"; } }
 let syncing = false;
 async function sync() {
-  if (!db || !user) { $("status").textContent = cloud ? "" : "وضع التجربة: الحفظ على هذا الجهاز فقط"; return; }
+  if (!db || !user) { $("status").textContent = cloud ? "" : "الحفظ محلي على هذا الجهاز فقط"; return; }
   if (syncing) return;
   syncing = true;
   try {
@@ -168,7 +168,7 @@ const pages = {
     h("p", {className:"en in2", textContent:"Let's get stronger ♡"})],
 
   home: () => [
-    h("h1", {textContent:"روبي قوية"}),
+    h("h1", {textContent:"Ruby fit"}),
     p("اختاري تمرينك اليوم"),
     card(h("h2", {textContent:"Leg Day"}), p("جدول التمارين الجاهز"), btn("ابدئي Leg Day", () => go("day"), "main big")),
     card(h("h2", {textContent:"Custom"}), p("أنشئي تمارينك بنفسك"), btn("افتحي Custom", () => go("custom"), "main big")),
