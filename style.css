@@ -34,3 +34,8 @@ ul{margin:0;padding-inline-start:20px}
 .counter strong{font-size:2rem;min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
 .counter button{min-width:54px;font-size:1.4rem}
 .custom-photo{display:block;width:100%;max-height:300px;object-fit:contain;border-radius:18px;background:#fbe3ec}
+
+button.danger{border-color:#c03950;color:#fff;background:#c03950}
+button:not(.main):not(.danger):hover{background:#fff3f7}
+textarea{min-height:72px}
+.custom-photo{object-fit:contain}
